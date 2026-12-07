@@ -1,4 +1,32 @@
-# Free hosting: Supabase + Render (free plan)
+# Free hosting: Supabase + Northflank (or Render)
+
+## In use (2026-12-07): Northflank free Sandbox + safarisync.site
+
+Render's site did not load for Niven, so the app goes on Northflank's free Sandbox (always on, no
+sleeping; asks for a card to prevent abuse). Checked on Northflank's pricing page and docs today.
+
+1. Sign up at northflank.com with GitHub, pick the free Sandbox, link GitHub with access to TANEXPO.
+2. Create a project, then **Create new > Service > Combined service** named `tanexpo`:
+   repository `nivenvasolela-creator/TANEXPO`, branch `main`, build option **Buildpack** (default builder).
+3. Runtime environment variables (paste as .env; the real secret values live only in Northflank):
+   `NODE_ENV=production`, `PORT=8080`, `DATABASE_URL` (Supabase Session pooler URI with the password),
+   `SUPABASE_URL=https://tzucllooekayvrvprktr.supabase.co`, `SUPABASE_SERVICE_ROLE_KEY` (sb_secret_...),
+   `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `GEOAPIFY_API_KEY`, `PAYMENTS_MODE=simulated`,
+   `SEED_DEMO_CATALOG=true`, `ALLOW_WHATSAPP_SIMULATOR=true`, `WHATSAPP_ENABLED=false`.
+   A `!` in the database password may stay as is (checked with the pg driver); `@ # / :` must be
+   percent-encoded.
+4. Networking: port **8080**, HTTP, **Public**. Create service; it builds and gives a `...code.run` address.
+5. Domain `safarisync.site` (Namecheap): Northflank **Account settings > Domains > Add domain**, add the
+   TXT record it shows in Namecheap **Advanced DNS** (delete Namecheap's parking records first), Verify.
+   Then add the apex and `www` subdomains; in Namecheap add an **ALIAS** record for `@` and a **CNAME**
+   for `www` with the targets Northflank shows (TTL 1 min). Verify, then link both to port 8080 under
+   the service's **Configure > Networking > Custom domains**. HTTPS is automatic.
+
+The Render route below still works for anyone who can reach render.com.
+
+---
+
+# Alternative: Supabase + Render (free plan)
 
 A permanent link that works when your laptop is off, at no cost:
 
