@@ -1,4 +1,4 @@
-export type CategoryId = 'safari' | 'beach' | 'mountain' | 'culture' | 'city' | 'marine';
+export type CategoryId = 'safari' | 'beach' | 'mountain' | 'culture' | 'city' | 'marine' | 'cycling' | 'art' | 'food';
 export type Language = 'en' | 'sw';
 
 export type UserRole = 'guest' | 'tourist' | 'provider' | 'admin';

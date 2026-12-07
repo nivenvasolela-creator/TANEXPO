@@ -23,7 +23,7 @@ export function goodInMonth(bestTime: string, month: number): boolean {
 }
 
 export const PlacesExplore: React.FC = () => {
-  const { destinations, categories, providers, setSelectedDestination, setTouristTab, setHomeCategory, setMapFocus } = useApp();
+  const { destinations, categories, providers, setSelectedDestination, setTouristTab, setHomeCategory, setMapFocus, language } = useApp();
   const month = new Date().getMonth();
   const [category, setCategory] = useState<CategoryId | 'all'>('all');
   const [onlyNow, setOnlyNow] = useState(false);
@@ -92,7 +92,10 @@ export const PlacesExplore: React.FC = () => {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 [scrollbar-width:none]">
-          {[{ id: 'all' as const, label: 'All places' }, ...categories.map((c) => ({ id: c.id, label: c.label }))].map((c) => (
+          {[{ id: 'all' as const, label: 'All places' }, ...categories
+            // Only activities that have place guides, so a chip never shows an empty list.
+            .filter((c) => destinations.some((d) => d.categoryId === c.id))
+            .map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
             <button
               key={c.id}
               type="button"

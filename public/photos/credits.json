@@ -22,14 +22,14 @@
   },
   "serengeti-plains": {
     "title": "Serengeti-Landscape-2012",
-    "author": "Bj\u00f8rn Christian T\u00f8rrissen",
+    "author": "Bjørn Christian Tørrissen",
     "licence": "CC BY-SA 3.0",
     "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
     "source": "https://commons.wikimedia.org/wiki/File:Serengeti-Landscape-2012.JPG"
   },
   "ngorongoro-crater": {
     "title": "Ngorongoro-Crater-Rim-From-Bottom",
-    "author": "Bj\u00f8rn Christian T\u00f8rrissen",
+    "author": "Bjørn Christian Tørrissen",
     "licence": "CC BY-SA 3.0",
     "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
     "source": "https://commons.wikimedia.org/wiki/File:Ngorongoro-Crater-Rim-From-Bottom.JPG"
@@ -92,7 +92,7 @@
   },
   "eyasi-lake": {
     "title": "2024-06-10 Eyasi birds 0504",
-    "author": "B\u00e4rbel Miemietz",
+    "author": "Bärbel Miemietz",
     "licence": "CC BY 4.0",
     "licenceUrl": "https://creativecommons.org/licenses/by/4.0",
     "source": "https://commons.wikimedia.org/wiki/File:2024-06-10_Eyasi_birds_0504.jpg"
@@ -120,7 +120,7 @@
   },
   "mafia-sandbank": {
     "title": "Mnemba Island - Zanzibar - Flickr - Jorge Lascar",
-    "author": "Jorge L\u00e1scar from Melbourne, Australia",
+    "author": "Jorge Láscar from Melbourne, Australia",
     "licence": "CC BY-SA 2.0",
     "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0",
     "source": "https://commons.wikimedia.org/wiki/File:Mnemba_Island_-_Zanzibar_-_Flickr_-_Jorge_Lascar.jpg"
@@ -145,5 +145,26 @@
     "licence": "CC BY-SA 3.0",
     "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
     "source": "https://commons.wikimedia.org/wiki/File:The_waterfront_of_Dar_es_Salaam.JPG"
+  },
+  "activity-cycling": {
+    "title": "Cycling-in-marathon-tanzania",
+    "author": "Rasheedhrasheed",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cycling-in-marathon-tanzania.jpg"
+  },
+  "art-makonde": {
+    "title": "Makondemasksetwaw",
+    "author": "Giorgiomonteforti",
+    "licence": "Public domain",
+    "licenceUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Makondemasksetwaw.jpg"
+  },
+  "food-forodhani": {
+    "title": "Food Vendor in Forodhani Gardens at Night - Stone Town - Zanzibar - Tanzania (8868676141)",
+    "author": "Adam Jones from Kelowna, BC, Canada",
+    "licence": "CC BY-SA 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Food_Vendor_in_Forodhani_Gardens_at_Night_-_Stone_Town_-_Zanzibar_-_Tanzania_(8868676141).jpg"
   }
 }

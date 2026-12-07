@@ -3,60 +3,99 @@ import { Category, Provider, ListingPackage, Booking, Review, Transaction, Lead 
 export const COMMISSION_RATE = 0.15; // 15% TANEXPO platform fee
 export const TZS_TO_USD_RATE = 2650; // Approx 1 USD ~ 2,650 TZS (indicative conversion)
 
+// Categories are ACTIVITIES, not regions (CEO + COO, Dec 2026): the main things tourists come to
+// Tanzania to do. Each card stays minimal: the activity name plus three places (`sub`) from
+// across the country, so no region looks favoured. Ids are stored on operators and packages.
 export const categories: Category[] = [
   {
     id: 'safari',
     label: 'Safari & Wildlife',
+    labelSw: 'Safari na Wanyamapori',
     emoji: '🦁',
     photo: '/photos/serengeti-migration',
-    sub: 'Serengeti, Ngorongoro, Tarangire, Manyara',
-    description: 'Witness the Great Migration, big cats, and iconic crater safaris with certified local guides and custom 4x4 vehicles.',
-    popularDestinations: ['Serengeti National Park', 'Ngorongoro Crater', 'Tarangire', 'Lake Manyara']
-  },
-  {
-    id: 'beach',
-    label: 'Beach & Zanzibar',
-    emoji: '🏝️',
-    photo: '/photos/zanzibar-beach',
-    sub: 'Stone Town, Nungwi, Paje, Kendwa',
-    description: 'Turquoise Indian Ocean lagoons, traditional wooden dhow sunset cruises, spice tours, and world-class diving.',
-    popularDestinations: ['Stone Town', 'Nungwi Beach', 'Paje Lagoon', 'Mnemba Atoll']
+    sub: 'Serengeti · Ruaha · Nyerere',
+    description: 'Big cats, elephants and the Great Migration in parks across Tanzania, with certified local guides.',
+    popularDestinations: ['Serengeti National Park', 'Ruaha National Park', 'Nyerere National Park', 'Mikumi National Park', 'Katavi National Park', 'Tarangire National Park']
   },
   {
     id: 'mountain',
-    label: 'Kilimanjaro & Treks',
+    label: 'Mountain Climbing & Hiking',
+    labelSw: 'Kupanda Milima',
     emoji: '🏔️',
     photo: '/photos/kilimanjaro-summit',
-    sub: 'Machame, Lemosho, Marangu, Mt. Meru',
-    description: 'Summit the Roof of Africa (5,895m) led by licensed high-altitude mountain leaders and certified porters.',
-    popularDestinations: ['Kilimanjaro National Park', 'Mount Meru', 'Usambara Mountains', 'Ol Doinyo Lengai']
+    sub: 'Kilimanjaro · Meru · Ol Doinyo Lengai',
+    description: 'Summits, crater climbs and forest hikes for every level, led by licensed guides.',
+    popularDestinations: ['Mount Kilimanjaro', 'Mount Meru', 'Ol Doinyo Lengai', 'Usambara Mountains', 'Uluguru Mountains', 'Udzungwa Mountains']
   },
   {
-    id: 'culture',
-    label: 'Culture & Heritage',
-    emoji: '🛖',
-    photo: '/photos/culture-maasai',
-    sub: 'Maasai Bomas, Hadzabe, Chagga, Swahili',
-    description: 'Authentic community-led cultural immersion, traditional crafts, hunter-gatherer walks, and ancestral storytelling.',
-    popularDestinations: ['Ngorongoro Highlands', 'Lake Eyasi', 'Moshi Rural Villages', 'Bagamoyo']
-  },
-  {
-    id: 'city',
-    label: 'City & Culinary',
-    emoji: '🌆',
-    photo: '/photos/city-dar',
-    sub: 'Dar es Salaam, Arusha Town, Stone Town alleys',
-    description: 'Bustling spice markets, Swahili seafood dinners, colonial historical architecture, and vibrant urban vibes.',
-    popularDestinations: ['Kariakoo Market', 'Kivukoni Fish Market', 'Arusha Cultural Heritage', 'Zanzibar Forodhani']
+    id: 'beach',
+    label: 'Beaches & Ocean Shores',
+    labelSw: 'Fukwe na Pwani',
+    emoji: '🏝️',
+    photo: '/photos/zanzibar-beach',
+    sub: 'Zanzibar · Mafia · Mtwara',
+    description: 'Indian Ocean beaches along the whole coast and the islands: white sand, dhow cruises, quiet shores.',
+    popularDestinations: ['Zanzibar', 'Mafia Island', 'Dar es Salaam coast', 'Bagamoyo', 'Pangani (Tanga)', 'Mtwara and Lindi coast']
   },
   {
     id: 'marine',
-    label: 'Marine & Diving',
-    emoji: '🐬',
+    label: 'Scuba Diving & Snorkeling',
+    labelSw: 'Kupiga Mbizi',
+    emoji: '🤿',
     photo: '/photos/mafia-whaleshark',
-    sub: 'Mafia Island, Mnemba, Pemba channel',
-    description: 'Swim with whale sharks in Mafia Island, pristine coral reefs, and untouched blue safari expeditions.',
-    popularDestinations: ['Mafia Island Marine Park', 'Pemba Channel', 'Mnemba Reef', 'Chwaka Bay']
+    sub: 'Pemba · Mnemba · Mafia',
+    description: 'Coral reefs, whale sharks, dolphins and turtles, from Tanga and Pemba to Mafia and Mtwara.',
+    popularDestinations: ['Pemba Channel', 'Mnemba Atoll', 'Mafia Island Marine Park', 'Tanga coral gardens', 'Mnazi Bay (Mtwara)']
+  },
+  {
+    id: 'cycling',
+    label: 'Cycling & Bike Tours',
+    labelSw: 'Baiskeli',
+    emoji: '🚴',
+    photo: '/photos/activity-cycling',
+    sub: 'Arusha · Moshi · Usambara',
+    description: 'Cycling marathons, village rides and mountain-bike trails through farms, forests and foothills.',
+    popularDestinations: ['Arusha', 'Moshi', 'Usambara Mountains', 'Lake Manyara', 'Iringa']
+  },
+  {
+    id: 'culture',
+    label: 'Culture & Tribes',
+    labelSw: 'Utamaduni na Makabila',
+    emoji: '🛖',
+    photo: '/photos/culture-maasai',
+    sub: 'Maasai · Hadzabe · Kurya · Yao',
+    description: 'Community-led visits to meet Tanzania\'s peoples: Maasai, Hadzabe, Chagga, Kurya, Yao, Sukuma and more.',
+    popularDestinations: ['Ngorongoro highlands', 'Lake Eyasi', 'Mara region', 'Ruvuma and Mtwara', 'Kilimanjaro villages', 'Mwanza']
+  },
+  {
+    id: 'art',
+    label: 'Art & Carvings',
+    labelSw: 'Sanaa na Vinyago',
+    emoji: '🎨',
+    photo: '/photos/art-makonde',
+    sub: 'Makonde · Tingatinga · Mwenge',
+    description: 'Makonde wood carvings, Tingatinga paintings and the artists who make them, in studios and craft markets.',
+    popularDestinations: ['Mwenge Carvers Market (Dar es Salaam)', 'Tingatinga Arts Centre (Dar es Salaam)', 'Makonde Plateau (Mtwara)', 'Arusha craft markets']
+  },
+  {
+    id: 'food',
+    label: 'Food & Culinary',
+    labelSw: 'Vyakula',
+    emoji: '🍲',
+    photo: '/photos/food-forodhani',
+    sub: 'Street food · Nyama choma · Pilau',
+    description: 'Swahili cooking, night food markets, nyama choma, spice farms and coffee tours.',
+    popularDestinations: ['Forodhani Gardens (Zanzibar)', 'Dar es Salaam food markets', 'Zanzibar spice farms', 'Kilimanjaro coffee farms']
+  },
+  {
+    id: 'city',
+    label: 'City Life',
+    labelSw: 'Maisha ya Mjini',
+    emoji: '🌆',
+    photo: '/photos/city-dar',
+    sub: 'Dar es Salaam · Arusha · Mwanza',
+    description: 'Markets, history walks, nightlife and everyday life in Tanzania\'s big cities.',
+    popularDestinations: ['Dar es Salaam', 'Arusha', 'Mwanza', 'Dodoma', 'Mbeya', 'Stone Town']
   }
 ];
 

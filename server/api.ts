@@ -37,7 +37,7 @@ import {
 
 export const apiRouter = express.Router();
 
-const VALID_CATEGORIES = new Set(['safari', 'beach', 'mountain', 'culture', 'city', 'marine']);
+const VALID_CATEGORIES = new Set(['safari', 'beach', 'mountain', 'culture', 'city', 'marine', 'cycling', 'art', 'food']);
 const VALID_LEAD_STATUSES = new Set(['New', 'Contacted', 'Negotiating', 'Booked', 'Lost']);
 const VALID_BOOKING_STATUSES = new Set(['Upcoming', 'Completed', 'Cancelled']);
 const VALID_PAYMENT_RAILS = new Set([

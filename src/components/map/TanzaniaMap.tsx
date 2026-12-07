@@ -91,7 +91,10 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
       case 'mountain': return '🏔️';
       case 'culture': return '🛖';
       case 'city': return '🌆';
-      case 'marine': return '🐬';
+      case 'marine': return '🤿';
+      case 'cycling': return '🚴';
+      case 'art': return '🎨';
+      case 'food': return '🍲';
       default: return '📍';
     }
   };
@@ -105,6 +108,9 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
       case 'culture': return '#D97843';
       case 'city': return '#0D9488';
       case 'marine': return '#0369A1';
+      case 'cycling': return '#15803D';
+      case 'art': return '#9D174D';
+      case 'food': return '#C2410C';
       default: return '#374151';
     }
   };
