@@ -143,6 +143,16 @@ export async function getDb(): Promise<Db> {
       try {
         await wrapped.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         await initSchemaAndSeed(wrapped);
+        // Second lock on top of the private schema: row level security with no policies, so the
+        // Supabase API roles see nothing even if they were ever granted access. The app connects as
+        // the tables' owner, which RLS does not restrict. Idempotent; covers tables added later.
+        await wrapped.exec(`DO $$
+          DECLARE t record;
+          BEGIN
+            FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = '${schema}' LOOP
+              EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', '${schema}', t.tablename);
+            END LOOP;
+          END $$;`);
       } catch (err: any) {
         await pool.end().catch(() => {});
         // Never fall back to a local database here: data would silently go to a throwaway disk.
