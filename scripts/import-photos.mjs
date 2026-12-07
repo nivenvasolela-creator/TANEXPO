@@ -31,7 +31,11 @@ const SLOTS = {
   'mafia-reef': { q: 'Mafia Island', must: /mafia/i },
   'mafia-sandbank': { q: 'Mnemba Island Zanzibar', must: /mnemba|sandbank|atoll/i },
   'city-dar': { q: 'Dar es Salaam skyline', must: /dar es salaam/i },
-  'culture-maasai': { q: 'Maasai boma Ngorongoro', must: /maasai|masai|boma/i, avoid: /craft|souvenir|carving|market|shop/i }
+  'culture-maasai': { q: 'Maasai boma Ngorongoro', must: /maasai|masai|boma/i, avoid: /craft|souvenir|carving|market|shop/i },
+  // Activity cards added 2026-12-08: cycling, art (Makonde carving), food.
+  'activity-cycling': { q: 'cycling competition Tanzania', must: /race|racing|cycling|cyclist|baiskeli|marathon|championship|competition/i, avoid: /motor|boda|accident|child|boy|girl|kid|firewood/i },
+  'art-makonde': { q: 'Makonde carving', must: /makonde/i },
+  'food-forodhani': { q: 'Forodhani Gardens food Zanzibar', must: /forodhani|food|market|pilau|grill/i, avoid: /fish market|dead/i }
 };
 
 const api = async (params) => {

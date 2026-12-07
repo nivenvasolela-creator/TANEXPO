@@ -65,7 +65,10 @@ const CATEGORY_COLORS: Record<string, string> = {
   mountain: '#4B5563',
   culture: '#B45309',
   city: '#6D28D9',
-  marine: '#1D4ED8'
+  marine: '#1D4ED8',
+  cycling: '#15803D',
+  art: '#9D174D',
+  food: '#C2410C'
 };
 
 const escapeHtml = (s: string) =>
@@ -309,7 +312,10 @@ export const TouristMapView: React.FC = () => {
         {/* Top controls */}
         <div className="absolute top-3 inset-x-3 z-[500] flex flex-col gap-2 pointer-events-none">
           <div className="flex gap-2 overflow-x-auto pb-1 pointer-events-auto [scrollbar-width:none]">
-            {[{ id: 'all' as const, label: 'All' }, ...categories.map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
+            {[{ id: 'all' as const, label: 'All' }, ...categories
+              // Only activities that have something on the map, so a chip never opens an empty map.
+              .filter((c) => items.some((i) => i.categoryId === c.id))
+              .map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
               <button
                 key={c.id}
                 type="button"

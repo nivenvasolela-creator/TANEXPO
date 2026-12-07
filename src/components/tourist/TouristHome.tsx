@@ -361,63 +361,71 @@ export const TouristHome: React.FC = () => {
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="font-serif text-2xl font-bold text-[#284435]">{t('explore.by.exp', 'Explore by Experience')}</h2>
-            <p className="text-sm text-[#6B7A72]">{t('explore.sub', 'Select a category to filter Tanzanian operators')}</p>
+            <h2 className="font-serif text-2xl font-bold text-[#284435]">{t('explore.by.exp', 'Things to do in Tanzania')}</h2>
+            <p className="text-sm text-[#6B7A72]">{t('explore.sub', 'Pick an activity to see the operators who offer it')}</p>
           </div>
           {selectedCategory !== 'all' && (
             <button
               onClick={() => setSelectedCategory('all')}
               className="text-xs font-semibold text-[#D97843] hover:underline cursor-pointer"
             >
-              Show all categories
+              {language === 'sw' ? 'Onyesha zote' : 'Show all'}
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {/* Minimal activity cards: name + three places. A swipeable row on phones, two rows on laptops. */}
+        <div
+          role="list"
+          className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 [scrollbar-width:none] lg:grid lg:grid-cols-5 lg:overflow-visible lg:pb-0"
+        >
           {[
-            { id: 'all' as const, label: t('all.categories', 'All Types'), photo: '/photos/serengeti-plains', count: providers.length, all: true },
+            {
+              id: 'all' as const,
+              label: language === 'sw' ? 'Zote' : 'All activities',
+              places: language === 'sw' ? 'Kila shughuli, kote Tanzania' : 'Everything to do in Tanzania',
+              photo: '/photos/serengeti-plains',
+              count: providers.length
+            },
             ...categories.map((cat) => ({
               id: cat.id,
               label: language === 'sw' && cat.labelSw ? cat.labelSw : cat.label,
-              // The activity explains the places: list where it happens across the country.
+              // The activity explains the places: where it happens across the country.
               places: cat.sub,
               photo: cat.photo,
-              count: providers.filter((p) => p.category === cat.id).length,
-              all: false
+              count: providers.filter((p) => p.category === cat.id).length
             }))
           ].map((tile) => {
             const isSelected = selectedCategory === tile.id;
             return (
               <button
                 key={tile.id}
+                role="listitem"
                 type="button"
                 aria-pressed={isSelected}
+                aria-label={`${tile.label}: ${tile.places}`}
                 onClick={() => setSelectedCategory(tile.id)}
-                className={`group relative h-32 sm:h-36 overflow-hidden rounded-2xl text-left cursor-pointer bg-[#284435] transition-all ${
-                  isSelected ? 'ring-3 ring-[#E8B94A] ring-offset-2 ring-offset-[#FAF7F2] dark:ring-offset-[#0D1511] shadow-lg' : 'hover:shadow-lg'
+                className={`group relative shrink-0 snap-start w-[44%] sm:w-[31%] lg:w-auto h-52 sm:h-56 overflow-hidden rounded-3xl text-left cursor-pointer bg-[#284435] transition-all ${
+                  isSelected ? 'ring-3 ring-[#E8B94A] ring-offset-2 ring-offset-[#FAF7F2] dark:ring-offset-[#0D1511] shadow-xl' : 'hover:shadow-xl'
                 }`}
               >
                 {tile.photo && (
                   <img
-                    {...photoProps(tile.photo, '(min-width: 1024px) 16vw, (min-width: 640px) 33vw, 50vw')}
+                    {...photoProps(tile.photo, '(min-width: 1024px) 20vw, (min-width: 640px) 31vw, 44vw')}
                     alt=""
                     loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                   />
                 )}
-                <span className="absolute inset-0 bg-linear-to-t from-black/85 via-black/35 to-black/5" />
-                <span className="absolute left-3 right-3 bottom-3 text-white">
-                  <span className="block font-bold text-sm leading-tight drop-shadow-sm">{tile.label}</span>
-                  {'places' in tile && tile.places && (
-                    <span className="block text-[10.5px] leading-snug mt-0.5 text-white/90 line-clamp-2">{tile.places}</span>
-                  )}
-                  <span className="block text-[11px] mt-0.5 text-white/85">
-                    {tile.count}{' '}
-                    {language === 'sw'
-                      ? tile.count === 1 ? 'Mwendeshaji' : 'Waendeshaji'
-                      : tile.all ? (tile.count === 1 ? 'Provider' : 'Providers') : tile.count === 1 ? 'Operator' : 'Operators'}
+                <span className="absolute inset-0 bg-linear-to-t from-black/90 via-black/25 to-transparent" />
+                {tile.count > 0 && (
+                  <span className="absolute top-3 left-3 min-w-6 h-6 px-2 rounded-full bg-black/55 text-white text-[11px] font-bold flex items-center justify-center">
+                    {tile.count}
                   </span>
+                )}
+                <span className="absolute left-3.5 right-3.5 bottom-3.5 text-white">
+                  <span className="block font-serif font-bold text-[15px] sm:text-base leading-tight drop-shadow-sm">{tile.label}</span>
+                  <span className="block text-[11px] leading-snug mt-1 text-white/80 line-clamp-2">{tile.places}</span>
                 </span>
               </button>
             );

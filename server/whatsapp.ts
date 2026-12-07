@@ -512,8 +512,8 @@ export function digestTemplate(stats: DigestStats, lang: Lang): WhatsAppTemplate
 
 // --- MODE B: FORWARDED CUSTOMER MESSAGE -> LEAD ---
 
-type Category = 'safari' | 'beach' | 'mountain' | 'culture' | 'city' | 'marine';
-const CATEGORIES: Category[] = ['safari', 'beach', 'mountain', 'culture', 'city', 'marine'];
+type Category = 'safari' | 'beach' | 'mountain' | 'culture' | 'city' | 'marine' | 'cycling' | 'art' | 'food';
+const CATEGORIES: Category[] = ['safari', 'beach', 'mountain', 'culture', 'city', 'marine', 'cycling', 'art', 'food'];
 
 interface ParsedInquiry {
   customerName: string;
@@ -607,6 +607,15 @@ function heuristicParseInquiry(rawText: string): ParsedInquiry {
   } else if (/mafia|whale shark|snorkel|diving|dive\b|marine/i.test(lower)) {
     category = 'marine';
     destination = 'Mafia Island';
+  } else if (/cycling|cyclist|bicycle|bike|baiskeli/i.test(lower)) {
+    category = 'cycling';
+    destination = 'Cycling tour';
+  } else if (/makonde|carving|tingatinga|vinyago|sanaa|painting/i.test(lower)) {
+    category = 'art';
+    destination = 'Art and carvings';
+  } else if (/food tour|cooking|culinary|street food|chakula|spice farm|coffee tour/i.test(lower)) {
+    category = 'food';
+    destination = 'Food tour';
   } else if (/maasai|masai|cultural|culture|utamaduni|village|kijiji|hadzabe/i.test(lower)) {
     category = 'culture';
     destination = 'Cultural tour';
