@@ -37,33 +37,16 @@ curl -f http://127.0.0.1:3000/api/health
 
 ## Deploying the demo
 
-**Free option (recommended now): Supabase + Koyeb. Follow `docs/FREE_HOSTING.md`.** With `DATABASE_URL` set, the app uses hosted Postgres (tables in the `tanexpo` schema) instead of the embedded database, so it runs on hosts that wipe their disk, and with `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` package photos/videos go to Supabase Storage. The section below is the paid alternative with an embedded database on a persistent disk.
+**Use `docs/FREE_HOSTING.md`: Supabase + Render's free plan, deployed from `render.yaml`.** With `DATABASE_URL` set, the app uses hosted Postgres (tables in the `tanexpo` schema) instead of the embedded database, so it runs on hosts that wipe their disk, and with `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` package photos/videos go to Supabase Storage.
 
+### Without Supabase: embedded database on a persistent disk (paid)
 
-Render runs the app as a plain Node.js web service (`render.yaml`: `npm ci --include=dev && npm run build`, then `node dist/server.cjs`) with exactly one instance and a persistent disk mounted at `/var/data`. The database lives in `/var/data/pg`.
-
-`render.yaml` has not been deployed yet. If Render rejects a field, its error message names it; the settings to keep are listed under "What must stay true".
-
-### Option A: Render (no command line)
-
-1. Push this code to GitHub. In Render choose **New > Blueprint**, pick the repository and the `main` branch.
-2. Render reads `render.yaml` and asks for:
-   - `ADMIN_SEED_EMAIL` and `ADMIN_SEED_PASSWORD` (your admin login; use a strong password)
-   - `APP_URL` (leave empty the first time, then set it to the `https://...onrender.com` address)
-   - `GEMINI_API_KEY` (optional)
-   - `GEOAPIFY_API_KEY` (optional; map tiles, see `docs/MAPS.md`)
-3. Click **Apply**. The first build takes a few minutes. Open the address Render shows.
-
-A persistent disk needs a paid instance (`plan: starter` in the file). Do not switch to a free instance: the database would be wiped on every restart.
-
-### Photos and videos
-
-Operators' package photos and videos are stored next to the database, in the `media` folder beside `PG_DATA_DIR`, so they live on the same persistent disk (`/var/data/media` on Render; override with `MEDIA_DIR`). Size the disk for them: up to 12 photos (about 0.5 MB each after phone-side resizing) and 3 videos (up to 40 MB each) per package. `render.yaml` asks for 5 GB. The admin backup export covers the database only; back up the media folder with a disk snapshot.
+The app can also keep its database in `PG_DATA_DIR` on a disk that survives restarts (for example a paid Render instance with a disk mounted at `/var/data` and `PG_DATA_DIR=/var/data/pg`, without `DATABASE_URL`). Free instances cannot do this: their disk is wiped on every restart. Exactly one instance may run against an embedded database.
 
 ### What must stay true on any host
 
-- One instance only, never autoscaled, with a persistent disk (Render: mounted at `/var/data`, `PG_DATA_DIR=/var/data/pg`).
-- `NODE_ENV=production`, port `3000`, health check `GET /api/health`.
+- Without `DATABASE_URL`: one instance only, never autoscaled, with a persistent disk (`PG_DATA_DIR` on it).
+- `NODE_ENV=production`, health check `GET /api/health`, Node.js 22, build `npm ci --include=dev && npm run build`, start `node dist/server.cjs`.
 - Demo flags: `PAYMENTS_MODE=simulated`, `SEED_DEMO_CATALOG=true`, `ALLOW_WHATSAPP_SIMULATOR=true`, `WHATSAPP_ENABLED=false`. For a site real travelers use, set `SEED_DEMO_CATALOG=false`, and turn the simulator off once real WhatsApp is live.
 - HTTPS (Render provides it). The app installs as a phone app (PWA) only over HTTPS.
 
@@ -71,9 +54,11 @@ Operators' package photos and videos are stored next to the database, in the `me
 
 1. Open the site on a phone on mobile data. Sign in as the admin.
 2. Register a test operator, open the WhatsApp tab, link a number and forward the sample message.
-3. Restart the service once and confirm the operator still exists (this proves the disk is persistent).
+3. Restart the service once and confirm the operator still exists (this proves the data is kept).
 
----
+### Photos and videos
+
+With `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (the free setup), operators' package photos and videos go to a public Supabase Storage bucket, `listing-media`. Without them they are stored next to the embedded database, in the `media` folder beside `PG_DATA_DIR` (override with `MEDIA_DIR`), so that disk must persist too. Per package: up to 12 photos (about 0.5 MB each after phone-side resizing) and 3 videos (up to 40 MB each). The admin backup export covers the database only.
 
 ## Backups & Restore
 

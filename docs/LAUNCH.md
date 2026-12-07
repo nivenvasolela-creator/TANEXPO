@@ -55,30 +55,12 @@ npm run demo:public
 
 The first run prints your admin login and saves it in `.env.demo` (never committed). The public link appears in a box a few seconds later. Data is kept in `.data/demo-pg`, so it survives restarts. Without cloudflared, `npm run demo` runs it on `http://localhost:3000` only.
 
-## 2. Always-on demo, free: Supabase + Koyeb
+## 2. Always-on demo, free: Supabase + Render free plan
 
-Follow `docs/FREE_HOSTING.md`. The database and package photos live in Supabase, the app runs on a free Koyeb instance, and the link stays the same.
-
-### Paid alternative: Render (about USD 7 to 10 a month)
-
-A permanent link operators can keep. Uses `render.yaml` from this repository.
-
-| What | Link |
-| :--- | :--- |
-| Create a Render account (sign in with GitHub) | https://dashboard.render.com/register |
-| Create from the blueprint | https://dashboard.render.com/blueprints |
-| Pricing (check the current starter instance and disk price) | https://render.com/pricing |
-| Blueprint reference, if a field is rejected | https://render.com/docs/blueprint-spec |
-
-1. In Render choose **New > Blueprint** and connect the GitHub repository `nivenvasolela-creator/TANEXPO`.
-2. Pick the `main` branch.
-3. Fill in `ADMIN_SEED_EMAIL` and a strong `ADMIN_SEED_PASSWORD`. Paste your `GEOAPIFY_API_KEY` (optional). Leave `APP_URL` and `GEMINI_API_KEY` empty for now.
-4. Click **Apply** and wait for the first build (several minutes). Open the `https://...onrender.com` address it shows.
-5. Set `APP_URL` to that address in the service's **Environment** settings.
-6. Check: sign in as admin, register a test operator, then **Manual Deploy > Restart service** and confirm the operator is still there.
-
-Keep the **starter** plan. A free instance has no persistent disk and would wipe every account on each restart.
-
+Follow `docs/FREE_HOSTING.md`: wake the Supabase project, copy two values, then one click on
+https://render.com/deploy?repo=https://github.com/nivenvasolela-creator/TANEXPO and paste them.
+The database and package photos live in Supabase, the app runs on Render's free plan (it sleeps after
+15 minutes without visitors and takes about a minute to wake), and the link stays the same.
 
 ## 3. Your own domain, with Cloudflare in front (when you are ready)
 
