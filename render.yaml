@@ -1,23 +1,22 @@
-# Render Blueprint for the TANEXPO demo: one Node.js web service with a persistent disk.
-# In Render: New > Blueprint > pick this repository (branch main).
-# You are asked for the values marked "sync: false" when you create it.
+# Render Blueprint for the TANEXPO demo: one FREE Node.js web service.
+# The database and package photos/videos live in Supabase (project "tanexpo"), so the free
+# instance needs no disk. One-click deploy:
+#   https://render.com/deploy?repo=https://github.com/nivenvasolela-creator/TANEXPO
+# Render asks for the values marked "sync: false". Free limits: the app sleeps after 15 minutes
+# without visitors and takes about a minute to wake; see docs/FREE_HOSTING.md.
 services:
   - type: web
-    name: tanexpo-demo
+    name: tanexpo
     runtime: node
+    plan: free
+    region: frankfurt          # same city as the Supabase project (eu-central-1)
+    numInstances: 1
     # --include=dev: NODE_ENV=production below also applies during the build, and plain `npm ci`
-    # would then skip Vite/esbuild, which the build needs.
+    # would then skip the build tools (Vite plugins), which the build needs.
     buildCommand: npm ci --include=dev && npm run build
     startCommand: node dist/server.cjs
-    plan: starter            # a persistent disk needs a paid instance; the free tier would wipe the database
-    region: frankfurt        # closest Render region to East Africa
-    numInstances: 1          # must stay 1: the embedded database is single-process
     healthCheckPath: /api/health
-    autoDeploy: true
-    disk:
-      name: tanexpo-data
-      mountPath: /var/data
-      sizeGB: 5            # database plus operators' package photos and videos
+    autoDeployTrigger: commit  # redeploy on every push to main
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -25,8 +24,20 @@ services:
         value: production
       - key: PORT
         value: "3000"
-      - key: PG_DATA_DIR
-        value: /var/data/pg     # photos/videos go next to it, in /var/data/media
+      # Supabase > Connect > "Session pooler" connection string, with the database password.
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        value: https://tzucllooekayvrvprktr.supabase.co
+      # Supabase > Project Settings > API Keys > a secret key (sb_secret_...). Server-only.
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ADMIN_SEED_EMAIL
+        sync: false
+      - key: ADMIN_SEED_PASSWORD
+        sync: false
+      - key: GEOAPIFY_API_KEY
+        sync: false            # map tiles; leave empty to use OpenStreetMap tiles
       - key: PAYMENTS_MODE
         value: simulated
       - key: SEED_DEMO_CATALOG
@@ -35,13 +46,3 @@ services:
         value: "true"
       - key: WHATSAPP_ENABLED
         value: "false"
-      - key: ADMIN_SEED_EMAIL
-        sync: false
-      - key: ADMIN_SEED_PASSWORD
-        sync: false
-      - key: APP_URL
-        sync: false            # the https://....onrender.com address, once you know it
-      - key: GEMINI_API_KEY
-        sync: false            # optional; leave empty to use the keyword parser
-      - key: GEOAPIFY_API_KEY
-        sync: false            # optional; Geoapify map tiles (free plan allows commercial use). Empty = OpenStreetMap tiles
