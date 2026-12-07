@@ -51,6 +51,7 @@ export const TouristHome: React.FC = () => {
     startOnboarding,
     setInquiryPackage,
     catalogLoaded,
+    language,
     t
   } = useApp();
 
@@ -378,7 +379,9 @@ export const TouristHome: React.FC = () => {
             { id: 'all' as const, label: t('all.categories', 'All Types'), photo: '/photos/serengeti-plains', count: providers.length, all: true },
             ...categories.map((cat) => ({
               id: cat.id,
-              label: cat.label,
+              label: language === 'sw' && cat.labelSw ? cat.labelSw : cat.label,
+              // The activity explains the places: list where it happens across the country.
+              places: cat.sub,
               photo: cat.photo,
               count: providers.filter((p) => p.category === cat.id).length,
               all: false
@@ -406,8 +409,14 @@ export const TouristHome: React.FC = () => {
                 <span className="absolute inset-0 bg-linear-to-t from-black/85 via-black/35 to-black/5" />
                 <span className="absolute left-3 right-3 bottom-3 text-white">
                   <span className="block font-bold text-sm leading-tight drop-shadow-sm">{tile.label}</span>
+                  {'places' in tile && tile.places && (
+                    <span className="block text-[10.5px] leading-snug mt-0.5 text-white/90 line-clamp-2">{tile.places}</span>
+                  )}
                   <span className="block text-[11px] mt-0.5 text-white/85">
-                    {tile.count} {tile.all ? (tile.count === 1 ? 'Provider' : 'Providers') : tile.count === 1 ? 'Operator' : 'Operators'}
+                    {tile.count}{' '}
+                    {language === 'sw'
+                      ? tile.count === 1 ? 'Mwendeshaji' : 'Waendeshaji'
+                      : tile.all ? (tile.count === 1 ? 'Provider' : 'Providers') : tile.count === 1 ? 'Operator' : 'Operators'}
                   </span>
                 </span>
               </button>

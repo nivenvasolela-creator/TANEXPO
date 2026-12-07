@@ -100,7 +100,7 @@ function operatorIcon(item: Extract<Item, { kind: 'operator' }>, selected: boole
 }
 
 export const TouristMapView: React.FC = () => {
-  const { destinations, providers, categories, setSelectedDestination, setSelectedProvider, catalogLoaded, mapFocus, setMapFocus, geoapifyKey } = useApp();
+  const { destinations, providers, categories, setSelectedDestination, setSelectedProvider, catalogLoaded, mapFocus, setMapFocus, geoapifyKey, language } = useApp();
 
   const mapEl = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -309,7 +309,7 @@ export const TouristMapView: React.FC = () => {
         {/* Top controls */}
         <div className="absolute top-3 inset-x-3 z-[500] flex flex-col gap-2 pointer-events-none">
           <div className="flex gap-2 overflow-x-auto pb-1 pointer-events-auto [scrollbar-width:none]">
-            {[{ id: 'all' as const, label: 'All' }, ...categories.map((c) => ({ id: c.id, label: c.label }))].map((c) => (
+            {[{ id: 'all' as const, label: 'All' }, ...categories.map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
               <button
                 key={c.id}
                 type="button"

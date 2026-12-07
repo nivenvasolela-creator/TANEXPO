@@ -3,60 +3,69 @@ import { Category, Provider, ListingPackage, Booking, Review, Transaction, Lead 
 export const COMMISSION_RATE = 0.15; // 15% TANEXPO platform fee
 export const TZS_TO_USD_RATE = 2650; // Approx 1 USD ~ 2,650 TZS (indicative conversion)
 
+// Categories are ACTIVITIES, not regions (CEO's direction, 2026-12-07): the activity name stays
+// neutral and the card lists places across the whole country, so operators outside Arusha,
+// Kilimanjaro and Zanzibar see themselves represented equally.
 export const categories: Category[] = [
   {
     id: 'safari',
     label: 'Safari & Wildlife',
+    labelSw: 'Safari na Wanyamapori',
     emoji: '🦁',
     photo: '/photos/serengeti-migration',
-    sub: 'Serengeti, Ngorongoro, Tarangire, Manyara',
-    description: 'Witness the Great Migration, big cats, and iconic crater safaris with certified local guides and custom 4x4 vehicles.',
-    popularDestinations: ['Serengeti National Park', 'Ngorongoro Crater', 'Tarangire', 'Lake Manyara']
+    sub: 'Serengeti, Ruaha, Nyerere, Mikumi, Katavi, Tarangire',
+    description: 'Big cats, elephants and the Great Migration in parks across Tanzania, from the north to Ruaha, Nyerere and Katavi in the south and west, with certified local guides.',
+    popularDestinations: ['Serengeti National Park', 'Ruaha National Park', 'Nyerere National Park', 'Mikumi National Park', 'Katavi National Park', 'Tarangire National Park']
   },
   {
     id: 'beach',
-    label: 'Beach & Zanzibar',
+    label: 'Beaches & Ocean Shores',
+    labelSw: 'Fukwe na Pwani',
     emoji: '🏝️',
     photo: '/photos/zanzibar-beach',
-    sub: 'Stone Town, Nungwi, Paje, Kendwa',
-    description: 'Turquoise Indian Ocean lagoons, traditional wooden dhow sunset cruises, spice tours, and world-class diving.',
-    popularDestinations: ['Stone Town', 'Nungwi Beach', 'Paje Lagoon', 'Mnemba Atoll']
+    sub: 'Zanzibar, Dar es Salaam, Bagamoyo, Pangani, Kilwa, Mtwara, Lindi',
+    description: 'Indian Ocean beaches along the whole coast: white sand, dhow cruises, historic Swahili towns and quiet shores from Tanga to Mtwara and the islands.',
+    popularDestinations: ['Zanzibar', 'Dar es Salaam coast', 'Bagamoyo', 'Pangani (Tanga)', 'Kilwa', 'Mtwara and Lindi coast']
   },
   {
     id: 'mountain',
-    label: 'Kilimanjaro & Treks',
+    label: 'Mountain Hiking & Treks',
+    labelSw: 'Kupanda Milima na Matembezi',
     emoji: '🏔️',
     photo: '/photos/kilimanjaro-summit',
-    sub: 'Machame, Lemosho, Marangu, Mt. Meru',
-    description: 'Summit the Roof of Africa (5,895m) led by licensed high-altitude mountain leaders and certified porters.',
-    popularDestinations: ['Kilimanjaro National Park', 'Mount Meru', 'Usambara Mountains', 'Ol Doinyo Lengai']
+    sub: 'Kilimanjaro, Meru, Ol Doinyo Lengai, Usambara, Uluguru, Udzungwa',
+    description: 'Summits, crater climbs and forest hikes for every level, from Kilimanjaro and Meru to the Usambara, Uluguru and Udzungwa ranges, led by licensed guides.',
+    popularDestinations: ['Mount Kilimanjaro', 'Mount Meru', 'Ol Doinyo Lengai', 'Usambara Mountains', 'Uluguru Mountains', 'Udzungwa Mountains']
   },
   {
     id: 'culture',
     label: 'Culture & Heritage',
+    labelSw: 'Utamaduni na Urithi',
     emoji: '🛖',
     photo: '/photos/culture-maasai',
-    sub: 'Maasai Bomas, Hadzabe, Chagga, Swahili',
-    description: 'Authentic community-led cultural immersion, traditional crafts, hunter-gatherer walks, and ancestral storytelling.',
-    popularDestinations: ['Ngorongoro Highlands', 'Lake Eyasi', 'Moshi Rural Villages', 'Bagamoyo']
+    sub: 'Maasai, Hadzabe, Chagga, Swahili coast, Kilwa ruins, Kondoa rock art',
+    description: 'Community-led visits: Maasai and Hadzabe life, Chagga villages, Swahili coastal history, ancient ruins and rock art.',
+    popularDestinations: ['Lake Eyasi', 'Bagamoyo', 'Kilwa Kisiwani', 'Kondoa Rock Art', 'Moshi villages', 'Ngorongoro highlands']
   },
   {
     id: 'city',
-    label: 'City & Culinary',
+    label: 'City & Food Tours',
+    labelSw: 'Miji na Vyakula',
     emoji: '🌆',
     photo: '/photos/city-dar',
-    sub: 'Dar es Salaam, Arusha Town, Stone Town alleys',
-    description: 'Bustling spice markets, Swahili seafood dinners, colonial historical architecture, and vibrant urban vibes.',
-    popularDestinations: ['Kariakoo Market', 'Kivukoni Fish Market', 'Arusha Cultural Heritage', 'Zanzibar Forodhani']
+    sub: 'Dar es Salaam, Arusha, Mwanza, Dodoma, Mbeya, Stone Town',
+    description: 'Markets, Swahili food, history walks and everyday city life in towns across Tanzania.',
+    popularDestinations: ['Dar es Salaam', 'Arusha', 'Mwanza', 'Dodoma', 'Mbeya', 'Stone Town']
   },
   {
     id: 'marine',
-    label: 'Marine & Diving',
+    label: 'Diving & Marine Life',
+    labelSw: 'Kupiga Mbizi na Viumbe vya Bahari',
     emoji: '🐬',
     photo: '/photos/mafia-whaleshark',
-    sub: 'Mafia Island, Mnemba, Pemba channel',
-    description: 'Swim with whale sharks in Mafia Island, pristine coral reefs, and untouched blue safari expeditions.',
-    popularDestinations: ['Mafia Island Marine Park', 'Pemba Channel', 'Mnemba Reef', 'Chwaka Bay']
+    sub: 'Mafia, Pemba, Mnemba, Tanga reefs, Mnazi Bay (Mtwara)',
+    description: 'Snorkelling and diving on coral reefs with whale sharks, dolphins and turtles, from Tanga and Pemba to Mafia and Mtwara.',
+    popularDestinations: ['Mafia Island Marine Park', 'Pemba Channel', 'Mnemba Atoll', 'Tanga coral gardens', 'Mnazi Bay (Mtwara)', 'Dar es Salaam marine reserves']
   }
 ];
 
