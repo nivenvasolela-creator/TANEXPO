@@ -227,10 +227,11 @@ export const loginAccountGlobalLimiter = rateLimit({
   message: { error: 'Too many failed login attempts for this account. Please try again in 15 minutes.' }
 });
 
-/** Every /api call, per connection. Generous for real use (the app polls ~30 requests a minute). */
+/** Every /api call, per connection. Generous because Tanzanian mobile networks put many phones
+ * behind one shared IP (carrier NAT), and each open app polls ~30 requests a minute. */
 export const apiRateLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: Math.max(60, Number(process.env.API_RATE_LIMIT_PER_MIN) || 600),
+  max: Math.max(60, Number(process.env.API_RATE_LIMIT_PER_MIN) || 3000),
   standardHeaders: true,
   legacyHeaders: false,
   // Meta's webhook is verified by signature and can burst; it has its own sender limits.
