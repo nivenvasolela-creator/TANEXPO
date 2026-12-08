@@ -6,6 +6,7 @@ import { OnboardingFlow } from './components/onboarding/OnboardingFlow';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineAndUpdateBanner } from './components/pwa/PWAControls';
 import { ShieldCheck } from 'lucide-react';
+import { BrandMark } from './components/shared/BrandMark';
 
 const ProviderDashboard = React.lazy(() =>
   import('./components/provider/ProviderDashboard').then((m) => ({ default: m.ProviderDashboard }))
@@ -100,8 +101,9 @@ const MainLayout: React.FC = () => {
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pb-8 border-b border-white/10">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
+                <BrandMark size={34} tile={false} />
                 <span className="font-serif font-bold text-2xl text-white">
-                  TAN<span className="text-[#D97843]">EXPO</span>
+                  TAN<span className="text-[#E2B354]">EXPO</span>
                 </span>
                 <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800">
                   Tanzania National Tourism OS

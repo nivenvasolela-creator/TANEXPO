@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
+import { BrandMark } from '../shared/BrandMark';
 import { 
   X, 
   ShieldCheck, 
@@ -46,8 +47,9 @@ export const BookingVoucherModal: React.FC = () => {
         <div className="bg-[#284435] dark:bg-[#16271E] text-white p-5 sm:p-8 pr-14 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-4 mb-4">
             <div className="flex items-center gap-2">
+              <BrandMark size={32} tile={false} />
               <span className="font-serif text-2xl font-bold tracking-tight text-[#FAF7F2]">
-                TAN<span className="text-[#D97843]">EXPO</span>
+                TAN<span className="text-[#E2B354]">EXPO</span>
               </span>
               <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-[#E8B94A] text-[#1E332A]">
                 Official Trip Voucher
