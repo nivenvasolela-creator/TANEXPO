@@ -824,7 +824,7 @@ async function createForwardedLead(
     listRes.rows.find((l: any) => l.category === parsed.category) ||
     null;
 
-  const nextIdRes = await db.query<any>('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM leads');
+  const nextIdRes = await db.query<any>("SELECT nextval('leads_id_seq')::int AS next_id");
   const leadId = Number(nextIdRes.rows[0]?.next_id || 1);
 
   const newLead = {

@@ -395,35 +395,41 @@ async function main() {
   assert.equal(afterDelMe.status, 401, 'Deleted account token must be rejected');
   pass('DELETE /api/auth/account verifies password, deletes user/sessions, and invalidates token');
 
-  // 7. Per-account login rate limiter (10 failures -> 11th returns 429)
-  const lockEmail = `ratelimit_${ts}@example.com`;
-  const lockReg = await req('POST', '/auth/register', '', {
-    name: 'Rate Limit Target',
-    email: lockEmail,
-    password: 'CorrectPassword#99',
-    role: 'tourist'
-  });
-  assert.equal(lockReg.status, 201);
+  // 7. Login limits: block the attacker's connection, never lock the real owner out, and still
+  //    stop guessing spread over many connections.
+  const regTarget = async (tag) => {
+    const email = `ratelimit_${tag}_${ts}@example.com`;
+    const r = await req('POST', '/auth/register', '', { name: 'Rate Limit Target', email, password: 'CorrectPassword#99', role: 'tourist' });
+    assert.equal(r.status, 201);
+    return email;
+  };
+  const login = (email, password, ip) =>
+    req('POST', '/auth/login', '', { emailOrPhone: email, password }, { 'X-Forwarded-For': ip });
 
+  // 7a. 10 failures from one connection -> that connection is blocked on the 11th.
+  const lockEmail = await regTarget('a');
   for (let i = 0; i < 10; i++) {
-    const failTry = await req(
-      'POST',
-      '/auth/login',
-      '',
-      { emailOrPhone: lockEmail, password: 'WrongPassword#11' },
-      { 'X-Forwarded-For': `10.0.0.${i + 10}` }
-    );
-    assert.equal(failTry.status, 401, `Attempt ${i + 1} expected 401, got ${failTry.status}`);
+    const t = await login(lockEmail, 'WrongPassword#11', '10.0.1.10');
+    assert.equal(t.status, 401, `Attempt ${i + 1} expected 401, got ${t.status}`);
   }
-  const lockedTry = await req(
-    'POST',
-    '/auth/login',
-    '',
-    { emailOrPhone: lockEmail, password: 'WrongPassword#11' },
-    { 'X-Forwarded-For': '10.0.0.250' }
-  );
-  assert.equal(lockedTry.status, 429, `Expected 429 on 11th bad login for same account, got ${lockedTry.status}`);
-  pass('Per-account login rate limiter locks after 10 bad attempts even across IPs');
+  const lockedTry = await login(lockEmail, 'WrongPassword#11', '10.0.1.10');
+  assert.equal(lockedTry.status, 429, `Expected 429 on 11th bad login from the same connection, got ${lockedTry.status}`);
+  pass('10 failed logins from one connection block that connection (429)');
+
+  // 7b. The attacker's failures do not lock the real owner out.
+  const ownerOk = await login(lockEmail, 'CorrectPassword#99', '10.0.1.99');
+  assert.equal(ownerOk.status, 200, `Owner from another connection must still sign in, got ${ownerOk.status}`);
+  pass("An attacker's failed logins do not lock the real owner out (no lockout abuse)");
+
+  // 7c. Guessing spread over many connections is still capped per account.
+  const spreadEmail = await regTarget('c');
+  for (let i = 0; i < 50; i++) {
+    const t = await login(spreadEmail, 'WrongPassword#11', `10.0.2.${i + 1}`);
+    assert.equal(t.status, 401, `Distributed attempt ${i + 1} expected 401, got ${t.status}`);
+  }
+  const capped = await login(spreadEmail, 'WrongPassword#11', '10.0.2.200');
+  assert.equal(capped.status, 429, `Expected 429 after 50 failures across connections, got ${capped.status}`);
+  pass('Password guessing spread over 50 connections is capped per account (429)');
 
   // 8. Isolated child-process production DB & PAYMENTS_MODE=live checks
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tanexpo-int-'));

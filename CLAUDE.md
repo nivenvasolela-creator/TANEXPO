@@ -36,6 +36,7 @@ Read this first. Sections 1, 2 and 8 come from earlier chat sessions with Niven 
 ## 4. What is done (verified by running, 2026-11-16)
 
 - Security pass: scrypt passwords, hashed session tokens, role lockdown, ownership checks on every write, server-computed money, rate limits, CSP with `frame-ancestors 'none'` by default in production.
+- Hardening (2026-12-08, `scripts/hardening-test.mjs`): API-wide limit per connection (`API_RATE_LIMIT_PER_MIN`, default 3000/min because carrier NAT puts many phones on one IP; WhatsApp webhook excluded); per-user limits on quote requests (30/h), messages/status updates (300/h), reviews (20/h), catalog edits (200/h) and password checks such as account deletion (5/15 min); login limited per account+connection (10/15 min) plus a per-account ceiling across connections (50/15 min), so attackers cannot lock owners out. Ids come from Postgres sequences (`<table>_id_seq`, synced on start), not MAX(id)+1. `ADMIN_SEED_PASSWORD` is authoritative: changing it rotates the admin password and signs out admin sessions. Map pins/popups escape all text (`src/utils/html.ts`): operator names were injected unescaped into the Home map before. `wrangler` removed; `npm audit --omit=dev` is clean (4 moderate build-only advisories remain in vite-plugin-pwa's workbox/glob).
 - Integrity: booking guards (Lost lead, duplicate booking, expired quote), E.164 phone normalization with unique index, `PAYMENTS_MODE=simulated|live`, non-destructive DB recovery, fail-fast DB init, no demo catalog in production unless `SEED_DEMO_CATALOG=true`.
 - Payments stay simulated, and the UI says so: demo banners, no fake control-number instructions, no "licensed payment partner" claims while `PAYMENTS_MODE=simulated`.
 - Reviews: need the tourist's own Completed booking; a tourist's booking can only be completed after its trip date AND with a recorded payment; only the tourist (or admin) can record a simulated payment.
@@ -51,7 +52,7 @@ Read this first. Sections 1, 2 and 8 come from earlier chat sessions with Niven 
 - `npm run demo` rebuilds automatically when sources are newer than `dist/`. `touch-action: manipulation` stops double-tap zoom on quick taps.
 - Categories are ACTIVITIES, not regions (CEO + COO, Dec 2026): 9 things tourists come to Tanzania to do: Safari & Wildlife (`safari`), Mountain Climbing & Hiking (`mountain`), Beaches & Ocean Shores (`beach`), Scuba Diving & Snorkeling (`marine`), Cycling & Bike Tours (`cycling`), Culture & Tribes (`culture`), Art & Carvings (`art`, Makonde/Tingatinga), Food & Culinary (`food`), City Life (`city`). Minimal Home cards: name + 3 places (`sub`), swipeable row on phones, 5-column grid on laptops; Swahili `labelSw`. Map/Explore chips only show activities that have items. New ids are allowed in `server/api.ts` VALID_CATEGORIES and the WhatsApp parser. Cycling cover = a Tanzanian cycling marathon photo (Niven's request); Swahili names need a native speaker's check.
 - Admin: account menu > **Verify operators** lists operators with their TALA licence and toggles verification (server re-checks the admin role).
-- Suites: 50 security, 27 integrity, 23 WhatsApp, 10 media, 7 storage checks. Tourist and operator flows were also walked in a real browser, and every main screen was checked for overflow at 360, 768, 1024, 1280, 1440 and 1920px.
+- Suites: 50 security, 29 integrity, 23 WhatsApp, 10 media, 6 hardening, 7 storage checks (all pass on the embedded DB and Postgres 16). Tourist and operator flows were also walked in a real browser, and every main screen was checked for overflow at 360, 768, 1024, 1280, 1440 and 1920px.
 
 ## 5. Not verified / needs a human
 
@@ -64,9 +65,9 @@ Read this first. Sections 1, 2 and 8 come from earlier chat sessions with Niven 
 ## 6. Known open issues
 
 1. Payments are simulated. Real mobile-money integration is the next big build after operator demos.
-2. Per-account login lockout (10 failures / 15 min, across IPs) can be abused to lock someone out. It also blocks distributed password guessing, so do not just key it by IP; use a progressive delay or a second factor instead.
+2. Login: fixed 2026-12-08 (per account+connection, plus a 50/15 min per-account ceiling). A determined distributed attacker can still trigger the ceiling; add a second factor for operators/admin before real money.
 3. Fake reviews are harder but not impossible: a colluding traveler account plus a simulated payment still works until payments are real.
-4. Without `DATABASE_URL`, PGlite is single-process: exactly ONE instance with a persistent disk. With `DATABASE_URL` (Supabase), ids are still `MAX(id)+1`, so two simultaneous inserts into one table can collide (one request fails with a 500); switch to sequences before real traffic. Free Supabase has no point-in-time backups. `wrangler.jsonc` is a leftover; Cloudflare Pages cannot run this server.
+4. Without `DATABASE_URL`, PGlite is single-process: exactly ONE instance with a persistent disk. Ids use Postgres sequences (fixed 2026-12-08). Free Supabase has no point-in-time backups. Cloudflare Pages cannot run this server; a Cloudflare Workers project is still connected to the GitHub repo and fails on every commit until Niven disconnects it.
 5. Rate limiters, WhatsApp sender limits and OTP attempt counters are in memory (reset on restart; fine for one instance).
 6. The app polls five endpoints every 10 seconds while open, which is heavy on mobile data.
 7. Operator sign-up is four steps; consider shortening it after watching operators use it.
