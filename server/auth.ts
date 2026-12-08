@@ -185,6 +185,22 @@ export const loginRateLimiter = rateLimit({
   message: { error: 'Too many login attempts from this IP. Please try again in 15 minutes.' }
 });
 
+/** The account a login attempt targets (normalised email or phone). */
+function loginAccountKey(req: Request): string | null {
+  const raw = req.body?.emailOrPhone;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (trimmed.includes('@')) return `acct:email:${trimmed.toLowerCase()}`;
+  const normPhone = normalizePhone(trimmed);
+  return normPhone ? `acct:phone:${normPhone}` : `acct:raw:${trimmed.toLowerCase()}`;
+}
+
+const clientIpKey = (req: Request): string => `ip:${ipKeyGenerator(req.ip || '127.0.0.1')}`;
+
+/**
+ * 10 failed logins for one account FROM ONE CONNECTION, then that connection waits 15 minutes.
+ * Keyed by account + IP so an attacker cannot lock the real owner out from elsewhere.
+ */
 export const loginAccountRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
@@ -192,23 +208,59 @@ export const loginAccountRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   validate: { keyGeneratorIpFallback: false },
-  keyGenerator: (req: Request): string => {
-    const raw = req.body?.emailOrPhone;
-    if (typeof raw === 'string' && raw.trim()) {
-      const trimmed = raw.trim();
-      if (trimmed.includes('@')) {
-        return `acct:email:${trimmed.toLowerCase()}`;
-      }
-      const normPhone = normalizePhone(trimmed);
-      if (normPhone) {
-        return `acct:phone:${normPhone}`;
-      }
-      return `acct:raw:${trimmed.toLowerCase()}`;
-    }
-    return `ip:${ipKeyGenerator(req.ip || '127.0.0.1')}`;
-  },
+  keyGenerator: (req: Request): string => `${loginAccountKey(req) || 'acct:none'}|${clientIpKey(req)}`,
   message: { error: 'Too many failed login attempts for this account. Please try again in 15 minutes.' }
 });
+
+/**
+ * Ceiling across all connections: stops password guessing spread over many IPs. High enough that
+ * locking out the real owner takes a deliberate, distributed attack.
+ */
+export const loginAccountGlobalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 50,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request): string => loginAccountKey(req) || clientIpKey(req),
+  message: { error: 'Too many failed login attempts for this account. Please try again in 15 minutes.' }
+});
+
+/** Every /api call, per connection. Generous for real use (the app polls ~30 requests a minute). */
+export const apiRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: Math.max(60, Number(process.env.API_RATE_LIMIT_PER_MIN) || 600),
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Meta's webhook is verified by signature and can burst; it has its own sender limits.
+  skip: (req: Request) => req.path.startsWith('/whatsapp/webhook'),
+  message: { error: 'Too many requests. Please slow down and try again in a minute.' }
+});
+
+/** Per signed-in user (falls back to the connection). Use after requireAuth. */
+function perUserLimiter(windowMs: number, max: number, error: string) {
+  return rateLimit({
+    windowMs,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { keyGeneratorIpFallback: false },
+    keyGenerator: (req: Request): string => (req.authUser?.id ? `user:${req.authUser.id}` : clientIpKey(req)),
+    message: { error }
+  });
+}
+
+/** Quote requests go to operators' phones: stop one account from spamming them. */
+export const leadCreateLimiter = perUserLimiter(60 * 60 * 1000, 30, 'Too many quote requests. Please try again in an hour.');
+/** Chat messages and status changes on leads and bookings. */
+export const messageLimiter = perUserLimiter(60 * 60 * 1000, 300, 'Too many updates. Please try again later.');
+/** Reviews and review responses. */
+export const reviewLimiter = perUserLimiter(60 * 60 * 1000, 20, 'Too many reviews. Please try again later.');
+/** Actions that check the account password (e.g. deleting the account): stop password guessing. */
+export const passwordCheckLimiter = perUserLimiter(15 * 60 * 1000, 5, 'Too many password attempts. Please try again in 15 minutes.');
+/** Creating or editing operator profiles and packages. */
+export const catalogWriteLimiter = perUserLimiter(60 * 60 * 1000, 200, 'Too many changes. Please try again later.');
 
 export const registerRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

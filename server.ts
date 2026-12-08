@@ -8,6 +8,7 @@ import { getPaymentsMode, getSupabaseStorage } from './server/config.js';
 import { bookingIntegrityGuard } from './server/guards.js';
 import { startScheduler } from './server/scheduler.js';
 import { mediaStatic } from './server/media.js';
+import { apiRateLimiter } from './server/auth.js';
 
 function getFrameAncestors(): string[] {
   if (process.env.NODE_ENV === 'production') {
@@ -133,6 +134,9 @@ async function startServer() {
     console.error('[FATAL] Database initialization failed:', e?.message || e);
     process.exit(1);
   }
+
+  // Overall request limit per connection for the whole API (webhook excluded inside).
+  app.use('/api', apiRateLimiter);
 
   // Integrity guard BEFORE apiRouter for POST /api/bookings
   app.post('/api/bookings', bookingIntegrityGuard);

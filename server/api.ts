@@ -13,7 +13,13 @@ import {
   requireRole,
   loginRateLimiter,
   loginAccountRateLimiter,
-  registerRateLimiter
+  loginAccountGlobalLimiter,
+  registerRateLimiter,
+  leadCreateLimiter,
+  messageLimiter,
+  reviewLimiter,
+  passwordCheckLimiter,
+  catalogWriteLimiter
 } from './auth.js';
 import {
   getPaymentsMode,
@@ -256,7 +262,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
 
       // Server-generated unique provider ID (>= 100); ignore any client-supplied providerId
       const nextIdRes = await db.query<any>(
-        'SELECT GREATEST(COALESCE(MAX(id), 0) + 1, 100) AS next_id FROM providers'
+        "SELECT nextval('providers_id_seq')::int AS next_id"
       );
       const pId = Number(nextIdRes.rows[0]?.next_id || 100);
 
@@ -377,7 +383,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
 });
 
 // Login with email/phone + required password
-apiRouter.post('/auth/login', loginRateLimiter, loginAccountRateLimiter, async (req: Request, res: Response) => {
+apiRouter.post('/auth/login', loginRateLimiter, loginAccountGlobalLimiter, loginAccountRateLimiter, async (req: Request, res: Response) => {
   try {
     const { emailOrPhone, password } = req.body ?? {};
 
@@ -489,7 +495,7 @@ apiRouter.post('/auth/logout', async (req: Request, res: Response) => {
 });
 
 // Update authenticated user's profile
-apiRouter.put('/auth/profile', requireAuth, async (req: Request, res: Response) => {
+apiRouter.put('/auth/profile', requireAuth, catalogWriteLimiter, async (req: Request, res: Response) => {
   try {
     const user = req.authUser!;
     const { touristProfile, providerProfile } = req.body ?? {};
@@ -539,7 +545,7 @@ apiRouter.put('/auth/profile', requireAuth, async (req: Request, res: Response) 
 });
 
 // Delete / anonymize authenticated user's own account (Tanzania PDPA erasure support)
-apiRouter.delete('/auth/account', requireAuth, async (req: Request, res: Response) => {
+apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req: Request, res: Response) => {
   try {
     const authUser = req.authUser!;
     if (authUser.role === 'admin') {
@@ -750,7 +756,7 @@ apiRouter.get('/users/:id', requireAuth, async (req: Request, res: Response) => 
   }
 });
 
-apiRouter.put('/users/:id', requireAuth, async (req: Request, res: Response) => {
+apiRouter.put('/users/:id', requireAuth, catalogWriteLimiter, async (req: Request, res: Response) => {
   try {
     const id = req.params.id;
     const authUser = req.authUser!;
@@ -914,6 +920,7 @@ apiRouter.post(
   '/providers',
   requireAuth,
   requireRole('provider', 'admin'),
+  catalogWriteLimiter,
   async (req: Request, res: Response) => {
     try {
       const authUser = req.authUser!;
@@ -939,7 +946,7 @@ apiRouter.post(
 
       const db = await getDb();
       const nextIdRes = await db.query<any>(
-        'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM providers'
+        "SELECT nextval('providers_id_seq')::int AS next_id"
       );
       const id = Number(nextIdRes.rows[0]?.next_id || 1);
 
@@ -1259,6 +1266,7 @@ apiRouter.post(
   '/listings',
   requireAuth,
   requireRole('provider', 'admin'),
+  catalogWriteLimiter,
   async (req: Request, res: Response) => {
     try {
       const authUser = req.authUser!;
@@ -1355,7 +1363,7 @@ apiRouter.post(
       }
 
       const nextIdRes = await db.query<any>(
-        'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM listings'
+        "SELECT nextval('listings_id_seq')::int AS next_id"
       );
       const id = Number(nextIdRes.rows[0]?.next_id || 1);
 
@@ -1504,6 +1512,7 @@ apiRouter.post(
   '/leads',
   requireAuth,
   requireRole('tourist', 'admin'),
+  leadCreateLimiter,
   async (req: Request, res: Response) => {
     try {
       const authUser = req.authUser!;
@@ -1559,7 +1568,7 @@ apiRouter.post(
         return;
       }
 
-      const nextIdRes = await db.query<any>('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM leads');
+      const nextIdRes = await db.query<any>("SELECT nextval('leads_id_seq')::int AS next_id");
       const id = Number(nextIdRes.rows[0]?.next_id || 1);
       const nowIso = new Date().toISOString();
 
@@ -1614,7 +1623,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.put('/leads/:id', requireAuth, async (req: Request, res: Response) => {
+apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     if (!id) {
@@ -1851,6 +1860,7 @@ apiRouter.post(
   '/bookings',
   requireAuth,
   requireRole('tourist', 'provider', 'admin'),
+  messageLimiter,
   async (req: Request, res: Response) => {
     try {
       const authUser = req.authUser!;
@@ -1960,7 +1970,7 @@ apiRouter.post(
       const netPayoutTZS = amountTZS - commissionTZS;
 
       const nextIdRes = await db.query<any>(
-        'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM bookings'
+        "SELECT nextval('bookings_id_seq')::int AS next_id"
       );
       const bookingId = Number(nextIdRes.rows[0]?.next_id || 1);
       const refCode = `TNX-${new Date().getFullYear().toString().slice(-2)}-${crypto
@@ -2024,7 +2034,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.put('/bookings/:id', requireAuth, async (req: Request, res: Response) => {
+apiRouter.put('/bookings/:id', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
     if (!id) {
@@ -2157,7 +2167,7 @@ apiRouter.get('/transactions', requireAuth, async (req: Request, res: Response) 
   }
 });
 
-apiRouter.post('/transactions', requireAuth, async (req: Request, res: Response) => {
+apiRouter.post('/transactions', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
     if (getPaymentsMode() === 'live') {
       res.status(403).json({ error: 'Client-recorded transactions are disabled in live payments mode' });
@@ -2252,6 +2262,7 @@ apiRouter.post(
   '/reviews',
   requireAuth,
   requireRole('tourist', 'admin'),
+  reviewLimiter,
   async (req: Request, res: Response) => {
     try {
       const authUser = req.authUser!;
@@ -2321,7 +2332,7 @@ apiRouter.post(
       }
 
       const nextIdRes = await db.query<any>(
-        'SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM reviews'
+        "SELECT nextval('reviews_id_seq')::int AS next_id"
       );
       const reviewId = Number(nextIdRes.rows[0]?.next_id || 1);
 
@@ -2397,6 +2408,7 @@ apiRouter.post(
   '/reviews/:id/response',
   requireAuth,
   requireRole('provider', 'admin'),
+  reviewLimiter,
   async (req: Request, res: Response) => {
     try {
       const id = parsePositiveInt(req.params.id);

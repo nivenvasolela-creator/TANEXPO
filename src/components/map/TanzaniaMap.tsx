@@ -4,6 +4,7 @@ import { streetTiles } from '../../utils/mapTiles';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { providerCoordinates } from '../../data/placeCoordinates';
+import { escapeHtml } from '../../utils/html';
 import { Provider, CategoryId } from '../../types';
 import {
   AFCON_2027_VENUES,
@@ -204,7 +205,7 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
             font-size: 18px;
             cursor: pointer;
             transition: transform 0.2s;
-          " title="${venue.name} (AFCON 2027 Venue)">
+          " title="${escapeHtml(venue.name)} (AFCON 2027 Venue)">
             ⚽
           </div>
         `;
@@ -225,13 +226,13 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
               <span style="background: #FEF3C7; color: #92400E; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">
                 AFCON 2027 Host Venue
               </span>
-              <span style="font-size: 10px; color: #6B7280;">${venue.status}</span>
+              <span style="font-size: 10px; color: #6B7280;">${escapeHtml(venue.status)}</span>
             </div>
-            <h3 style="font-size: 14px; font-weight: 700; margin: 0 0 4px 0; color: #111827;">${venue.name}</h3>
-            <p style="font-size: 11px; margin: 0 0 6px 0; color: #4B5563;">${venue.region}</p>
+            <h3 style="font-size: 14px; font-weight: 700; margin: 0 0 4px 0; color: #111827;">${escapeHtml(venue.name)}</h3>
+            <p style="font-size: 11px; margin: 0 0 6px 0; color: #4B5563;">${escapeHtml(venue.region)}</p>
             <div style="font-size: 11px; margin-bottom: 6px; color: #1F2937; line-height: 1.4;">
-              <strong>Capacity:</strong> ${venue.capacity.toLocaleString()} seats<br/>
-              <em>${venue.notes}</em>
+              <strong>Capacity:</strong> ${escapeHtml(venue.capacity.toLocaleString())} seats<br/>
+              <em>${escapeHtml(venue.notes)}</em>
             </div>
             <div style="padding-top: 6px; border-top: 1px solid #E5E7EB; font-size: 10px; color: #059669; font-weight: 600;">
               ✓ Licensed tour operators ready for matchday excursions
@@ -275,7 +276,7 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
             color: #38BDF8;
             font-size: 14px;
             cursor: pointer;
-          " title="${hub.name}">
+          " title="${escapeHtml(hub.name)}">
             ✈️
           </div>
         `;
@@ -294,11 +295,11 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
             <span style="background: #E0F2FE; color: #0369A1; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">
               Travel & Logistics Hub
             </span>
-            <h3 style="font-size: 13px; font-weight: 700; margin: 4px 0 2px 0; color: #0F172A;">${hub.name}</h3>
-            <p style="font-size: 11px; color: #475569; margin: 0 0 6px 0;">${hub.description}</p>
+            <h3 style="font-size: 13px; font-weight: 700; margin: 4px 0 2px 0; color: #0F172A;">${escapeHtml(hub.name)}</h3>
+            <p style="font-size: 11px; color: #475569; margin: 0 0 6px 0;">${escapeHtml(hub.description)}</p>
             <div style="font-size: 11px; background: #F8FAFC; padding: 6px; border-radius: 6px; border: 1px solid #E2E8F0; margin-bottom: 6px;">
-              <strong>Airports:</strong> ${hub.airports.join(', ')}<br/>
-              <strong>Transit:</strong> ${hub.connections}
+              <strong>Airports:</strong> ${escapeHtml(hub.airports.join(', '))}<br/>
+              <strong>Transit:</strong> ${escapeHtml(hub.connections)}
             </div>
           </div>
         `;
@@ -394,25 +395,25 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
       popupHtml.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
           <span style="background: ${color}20; color: ${color}; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase;">
-            ${emoji} ${provider.category}
+            ${emoji} ${escapeHtml(provider.category)}
           </span>
           <span style="font-size: 11px; font-weight: 700; color: #D97843;">
-            ★ ${provider.rating} (${provider.reviewsCount})
+            ★ ${escapeHtml(provider.rating)} (${escapeHtml(provider.reviewsCount)})
           </span>
         </div>
-        <h3 style="font-size: 14px; font-weight: 700; margin: 2px 0; color: #111827;">${provider.name}</h3>
-        <p style="font-size: 11px; color: #4B5563; margin: 0 0 6px 0;">${provider.location} • ${provider.officeAddress || provider.region}</p>
+        <h3 style="font-size: 14px; font-weight: 700; margin: 2px 0; color: #111827;">${escapeHtml(provider.name)}</h3>
+        <p style="font-size: 11px; color: #4B5563; margin: 0 0 6px 0;">${escapeHtml(provider.location)} • ${escapeHtml(provider.officeAddress || provider.region)}</p>
         <div style="font-size: 11px; background: #F3F4F6; padding: 5px 8px; border-radius: 6px; margin-bottom: 8px; color: #1F2937;">
           <div style="font-size: 10px; color: #4B5563; margin-bottom: 2px;">TALA LICENSE</div>
-          <div style="font-weight: 600; font-family: monospace; font-size: 10px;">${provider.talaLicense}</div>
+          <div style="font-weight: 600; font-family: monospace; font-size: 10px;">${escapeHtml(provider.talaLicense)}</div>
           ${coordInfo.nearAfcon ? `
             <div style="margin-top: 4px; color: #B45309; font-size: 10px; font-weight: 600;">
-              ⚽ Near AFCON: ${coordInfo.nearestVenue}
+              ⚽ Near AFCON: ${escapeHtml(coordInfo.nearestVenue)}
             </div>
           ` : ''}
         </div>
         <div style="display: flex; gap: 6px;">
-          <button id="view-provider-${provider.id}" style="
+          <button id="view-provider-${escapeHtml(provider.id)}" style="
             flex: 1;
             padding: 6px 8px;
             background: #284435;
@@ -423,7 +424,7 @@ export const TanzaniaMap: React.FC<TanzaniaMapProps> = ({
             font-weight: 600;
             cursor: pointer;
           ">View Details</button>
-          <button id="quote-provider-${provider.id}" style="
+          <button id="quote-provider-${escapeHtml(provider.id)}" style="
             padding: 6px 10px;
             background: #D97843;
             color: #FFFFFF;

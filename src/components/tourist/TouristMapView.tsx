@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { streetTiles } from '../../utils/mapTiles';
+import { escapeHtml } from '../../utils/html';
 import 'leaflet/dist/leaflet.css';
 import { LocateFixed, Navigation, Layers, X, MapPin, ShieldCheck, Star, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -71,13 +72,11 @@ const CATEGORY_COLORS: Record<string, string> = {
   food: '#C2410C'
 };
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 function destinationIcon(item: Extract<Item, { kind: 'destination' }>, selected: boolean): L.DivIcon {
   const size = selected ? 58 : 46;
   const img = item.photo
-    ? `<img src="${item.photo}-640.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />`
+    ? `<img src="${escapeHtml(item.photo)}-640.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />`
     : '';
   return L.divIcon({
     className: 'tx-pin',

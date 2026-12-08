@@ -10,7 +10,7 @@ import {
   initialReviews,
   initialTransactions
 } from '../src/data/initialData.js';
-import { hashPassword } from './auth.js';
+import { hashPassword, verifyPassword } from './auth.js';
 import { isSeedDemoCatalogEnabled } from './config.js';
 import { normalizePhone, maskPhone } from './phone.js';
 
@@ -236,6 +236,28 @@ export async function getDb(): Promise<Db> {
   return dbPromise;
 }
 
+/**
+ * Unique ids under concurrency: one sequence per table with numeric ids, kept at or above the
+ * highest id already stored (seeded rows use fixed ids). Replaces SELECT MAX(id)+1, which gave two
+ * simultaneous requests the same id. Operator-registered providers start at 100, as before.
+ */
+export const ID_SEQUENCES: Record<string, number> = { providers: 99, listings: 0, leads: 0, bookings: 0, reviews: 0 };
+
+async function syncIdSequences(database: DbQueryable): Promise<void> {
+  for (const [table, floor] of Object.entries(ID_SEQUENCES)) {
+    const seq = `${table}_id_seq`;
+    await database.exec(`CREATE SEQUENCE IF NOT EXISTS ${seq}`);
+    await database.query(
+      `SELECT setval('${seq}', GREATEST(
+         (SELECT COALESCE(MAX(id), 0) FROM ${table}),
+         (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM ${seq}),
+         ${floor},
+         1
+       ), true)`
+    );
+  }
+}
+
 async function initSchemaAndSeed(database: DbQueryable) {
   // Create base tables in Postgres
   await database.exec(`
@@ -421,6 +443,20 @@ async function initSchemaAndSeed(database: DbQueryable) {
           new Date().toISOString()
         ]
       );
+    } else {
+      // ADMIN_SEED_PASSWORD is the source of truth: changing it (e.g. after it leaked) rotates the
+      // admin password on the next start and signs out every existing admin session.
+      const adminRow = await database.query<any>("SELECT id, password_hash FROM users WHERE LOWER(email) = $1 AND role = 'admin'", [adminEmail]);
+      const row = adminRow.rows[0];
+      const { valid } = row?.password_hash ? await verifyPassword(adminPassword, row.password_hash) : { valid: false };
+      if (row && !valid) {
+        await database.query("UPDATE users SET password_hash = $1 WHERE id = $2 AND role = 'admin'", [
+          await hashPassword(adminPassword),
+          row.id
+        ]);
+        await database.query('DELETE FROM app_sessions WHERE user_id = $1', [row.id]);
+        console.warn('[SECURITY] Admin password changed from ADMIN_SEED_PASSWORD; existing admin sessions were signed out.');
+      }
     }
   }
 
@@ -623,4 +659,6 @@ async function initSchemaAndSeed(database: DbQueryable) {
       }
     }
   }
+
+  await syncIdSequences(database);
 }

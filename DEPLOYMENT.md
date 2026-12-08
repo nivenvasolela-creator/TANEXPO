@@ -3,7 +3,7 @@
 ## Architecture Constraints (Read Before Deploying)
 
 1. **Cloudflare Workers & Cloudflare Pages Are Not Supported for the Full App**
-   - `wrangler.jsonc` targets static `./dist` Pages output, which only builds the React frontend and does **not** run the Node.js Express server (`dist/server.cjs`) or `@electric-sql/pglite`.
+   - They only serve static files and cannot run the Node.js Express server (`dist/server.cjs`). The old `wrangler.jsonc` was removed; disconnect any Cloudflare Workers/Pages project from the GitHub repo, or it reports a failed check on every commit.
    - Deploy TANEXPO as a **Node.js (>= 22) web service** with persistent disk storage (or an external managed Postgres database).
 
 2. **Single-Instance Requirement for Embedded PGlite (`replicas = 1`)**

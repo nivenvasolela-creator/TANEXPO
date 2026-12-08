@@ -55,6 +55,7 @@ run_suite security bash scripts/security-test.sh
 run_suite integrity node scripts/integrity-test.mjs
 run_suite whatsapp node scripts/whatsapp-test.mjs
 run_suite media node scripts/media-test.mjs
+run_suite hardening node scripts/hardening-test.mjs
 
 # Supabase Storage mode starts its own server against a stand-in Storage API.
 if node scripts/storage-test.mjs > "$WORK/storage.log" 2>&1; then
