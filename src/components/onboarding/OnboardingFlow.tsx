@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Info
 } from 'lucide-react';
+import { BrandMark } from '../shared/BrandMark';
 import { CategoryId, TouristType, Language, OnboardingStep } from '../../types';
 
 export const OnboardingFlow: React.FC = () => {
@@ -206,12 +207,10 @@ export const OnboardingFlow: React.FC = () => {
         {/* Top Header Bar */}
         <div className="bg-[#1C2C24] text-white px-5 sm:px-6 py-4 flex items-center justify-between border-b border-[#284435] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#284435] border border-[#3E6551] flex items-center justify-center text-[#E8B94A] shrink-0">
-              <Compass className="w-5 h-5" />
-            </div>
+            <BrandMark size={34} className="border border-[#3E6551]" />
             <div className="min-w-0">
               <span className="font-serif font-bold text-lg text-white">
-                TAN<span className="text-[#D97843]">EXPO</span>
+                TAN<span className="text-[#E2B354]">EXPO</span>
               </span>
               <span className="hidden sm:inline text-[10px] text-emerald-300 ml-2 font-medium tracking-wide uppercase">
                 Tanzania National Tourism OS
@@ -247,9 +246,7 @@ export const OnboardingFlow: React.FC = () => {
           {/* SCREEN 1: WELCOME */}
           {onboardingStep === 'intro_1' && (
             <div className="space-y-6 text-center max-w-lg mx-auto py-2">
-              <div className="w-20 h-20 mx-auto rounded-2xl bg-gradient-to-br from-[#284435] to-[#172B21] flex items-center justify-center text-[#E8B94A] shadow-md border border-[#3A5F4B]">
-                <Compass className="w-10 h-10" />
-              </div>
+              <BrandMark size={88} className="mx-auto rounded-3xl shadow-md border border-[#3A5F4B]" />
 
               <div className="space-y-2">
                 <span className="text-xs font-bold uppercase tracking-widest text-[#D97843]">

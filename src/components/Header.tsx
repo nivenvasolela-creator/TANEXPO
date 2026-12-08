@@ -26,6 +26,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { BrandMark } from './shared/BrandMark';
 
 export const Header: React.FC = () => {
   const {
@@ -118,12 +119,9 @@ export const Header: React.FC = () => {
             className="min-h-[44px] cursor-pointer group flex items-center gap-2 bg-transparent border-none p-0"
             title={currentView === 'tourist' ? 'Explore Tanzania' : 'Provider Dashboard'}
           >
-            {/* Minimalist Tanexpo Favicon Badge */}
-            <div className="w-9 h-9 rounded-xl bg-[#284435] flex items-center justify-center text-[#E8B94A] shadow-xs group-hover:bg-[#1E332A] dark:group-hover:bg-[#20362B] transition-colors shrink-0">
-              <Compass className="w-5 h-5" />
-            </div>
+            <BrandMark size={38} />
             <span className="font-serif font-bold text-xl sm:text-2xl tracking-tight text-[#284435] dark:text-[#EDF3EF]">
-              TAN<span className="text-[#D97843]">EXPO</span>
+              TAN<span className="text-[#B07A26] dark:text-[#E2B354]">EXPO</span>
             </span>
           </button>
 
