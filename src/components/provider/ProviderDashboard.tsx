@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
   LayoutDashboard, 
@@ -14,11 +14,28 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
-  X,
   MoreHorizontal,
   MessageCircle
 } from 'lucide-react';
 import { ErrorBoundary } from '../ErrorBoundary';
+import { FloatingTabBar, FloatingTab } from '../shared/FloatingTabBar';
+import { PushDrawer } from './PushDrawer';
+import { QuickActions } from './QuickActions';
+import { useBackLayer } from '../../hooks/navHistory';
+import { useSwipeTabs } from '../../hooks/useSwipeTabs';
+import { expandBars, useCollapsingTitle } from '../../hooks/uiStores';
+
+const OPERATOR_ORDER = ['overview', 'leads', 'whatsapp', 'bookings', 'listings', 'financials', 'reviews', 'profile'] as const;
+const OPERATOR_TITLES: Record<string, string> = {
+  overview: 'Overview',
+  leads: 'Leads',
+  whatsapp: 'WhatsApp',
+  bookings: 'Bookings',
+  listings: 'Tour packages',
+  financials: 'Financials',
+  reviews: 'Reviews',
+  profile: 'Profile & licences'
+};
 
 const OverviewTab = lazy(() =>
   import('./OverviewTab').then((m) => ({ default: m.OverviewTab }))
@@ -76,20 +93,20 @@ export const ProviderDashboard: React.FC = () => {
   // A new section starts at the top instead of keeping the previous one's scroll position.
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    expandBars();
   }, [providerTab]);
+
+  const contentRef = useRef<HTMLElement>(null);
+  const [isQuickOpen, setIsQuickOpen] = useState(false);
+  // Back button: closes the drawer / quick menu first, then returns to Overview.
+  useBackLayer(providerTab !== 'overview', () => setProviderTab('overview'), 0);
+  const slideDir = useSwipeTabs(contentRef, OPERATOR_ORDER, providerTab, setProviderTab, !isMobileOpen);
+  useCollapsingTitle(contentRef, OPERATOR_TITLES[providerTab] ?? null, providerTab);
 
   useEffect(() => {
     localStorage.setItem('tanexpo_provider_sidebar_collapsed', isCollapsed ? 'true' : 'false');
   }, [isCollapsed]);
 
-  useEffect(() => {
-    if (!isMobileOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsMobileOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isMobileOpen]);
 
   const provider = providers.find((p) => p.id === activeProviderId) || providers[0];
   const pLeads = leads.filter((l) => l.providerId === activeProviderId);
@@ -131,8 +148,61 @@ export const ProviderDashboard: React.FC = () => {
     setIsMobileOpen(false);
   };
 
+  type MobileId = 'overview' | 'leads' | 'whatsapp' | 'bookings' | 'more';
+  const mobileTabs: FloatingTab<MobileId>[] = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: LayoutDashboard,
+      anim: 'pop',
+      shortcuts: [
+        { label: 'Add tour package', icon: Plus, onSelect: () => setIsNewListingModalOpen(true) },
+        { label: 'Financials & payouts', icon: BadgeDollarSign, onSelect: () => handleTabClick('financials') },
+        { label: 'Reviews', icon: Star, onSelect: () => handleTabClick('reviews') }
+      ]
+    },
+    {
+      id: 'leads',
+      label: 'Leads',
+      icon: Kanban,
+      anim: 'wiggle',
+      badge: newLeadsCount,
+      shortcuts: [
+        { label: newLeadsCount ? `New leads (${newLeadsCount})` : 'Open pipeline', icon: Kanban, onSelect: () => handleTabClick('leads') },
+        { label: 'Forward a WhatsApp chat', icon: MessageCircle, onSelect: () => handleTabClick('whatsapp') }
+      ]
+    },
+    { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, anim: 'beat' },
+    {
+      id: 'bookings',
+      label: 'Bookings',
+      icon: CalendarCheck,
+      anim: 'drop',
+      shortcuts: [
+        { label: 'Financials & payouts', icon: BadgeDollarSign, onSelect: () => handleTabClick('financials') },
+        { label: 'Tour packages', icon: Package, onSelect: () => handleTabClick('listings') }
+      ]
+    },
+    { id: 'more', label: 'More', icon: MoreHorizontal, anim: 'pop' }
+  ];
+  const mobileIds: MobileId[] = ['overview', 'leads', 'whatsapp', 'bookings'];
+  const mobileActiveIndex = mobileIds.includes(providerTab as MobileId) ? mobileIds.indexOf(providerTab as MobileId) : 4;
+
   return (
     <div className="pb-28 lg:pb-20">
+      <PushDrawer
+        open={isMobileOpen}
+        onClose={() => setIsMobileOpen(false)}
+        provider={provider}
+        tabs={tabs}
+        activeTab={providerTab}
+        onSelectTab={handleTabClick}
+        onAddPackage={() => {
+          setIsMobileOpen(false);
+          setIsNewListingModalOpen(true);
+        }}
+      />
+      <div className={`push-page ${isMobileOpen ? 'is-pushed' : ''}`} aria-hidden={isMobileOpen || undefined}>
       {/* Mobile Top Header for Sidebar Toggle */}
       <div className="lg:hidden mb-4 flex items-center justify-between bg-white dark:bg-[#152019] p-3.5 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] shadow-2xs transition-colors">
         <div className="flex items-center gap-2">
@@ -165,7 +235,7 @@ export const ProviderDashboard: React.FC = () => {
         {/* Retractable Desktop & Mobile Sidebar */}
         <aside
           className={`
-            ${isMobileOpen ? 'fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-[#152019] shadow-2xl flex flex-col p-4' : 'hidden lg:flex'}
+            hidden lg:flex
             ${isCollapsed ? 'lg:w-20' : 'lg:w-68'}
             shrink-0 lg:sticky lg:top-24 bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs flex-col justify-between transition-all duration-300 ease-in-out
           `}
@@ -232,17 +302,6 @@ export const ProviderDashboard: React.FC = () => {
                 )}
               </button>
 
-              {/* Mobile Close Button */}
-              {isMobileOpen && (
-                <button
-                  type="button"
-                  onClick={() => setIsMobileOpen(false)}
-                  aria-label="Close navigation menu"
-                  className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-[#253A2E] cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              )}
             </div>
 
             {/* Navigation Tabs List */}
@@ -339,16 +398,10 @@ export const ProviderDashboard: React.FC = () => {
           </div>
         </aside>
 
-        {/* Mobile Backdrop */}
-        {isMobileOpen && (
-          <div 
-            onClick={() => setIsMobileOpen(false)}
-            className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          />
-        )}
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 w-full">
+        <main ref={contentRef} className="flex-1 min-w-0 w-full">
+          <div key={providerTab} className={slideDir ? `tab-in-${slideDir}` : ''}>
           <ErrorBoundary fallbackTitle="Dashboard section failed to load">
             <Suspense
               fallback={
@@ -367,89 +420,34 @@ export const ProviderDashboard: React.FC = () => {
               {providerTab === 'whatsapp' && <WhatsAppTab />}
             </Suspense>
           </ErrorBoundary>
+          </div>
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Operator mobile navigation"
-        className="lg:hidden fixed inset-x-3 bottom-floating z-30 glass glass-capsule rounded-[30px] border"
-      >
-        <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
-          <button
-            type="button"
-            onClick={() => handleTabClick('overview')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-all cursor-pointer ${
-              providerTab === 'overview'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4" />
-            <span>Overview</span>
-          </button>
+      </div>
 
-          <button
-            type="button"
-            onClick={() => handleTabClick('leads')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-all cursor-pointer ${
-              providerTab === 'leads'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <div className="relative">
-              <Kanban className="w-4 h-4" />
-              {newLeadsCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D97843] text-white text-[9px] font-bold flex items-center justify-center">
-                  {newLeadsCount}
-                </span>
-              )}
-            </div>
-            <span>Leads</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabClick('whatsapp')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-all cursor-pointer ${
-              providerTab === 'whatsapp'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>WhatsApp</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabClick('bookings')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-all cursor-pointer ${
-              providerTab === 'bookings'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <CalendarCheck className="w-4 h-4" />
-            <span>Bookings</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label="More operator sections"
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-all cursor-pointer ${
-              providerTab === 'listings' || providerTab === 'financials' || providerTab === 'reviews' || providerTab === 'profile'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <MoreHorizontal className="w-4 h-4" />
-            <span>More</span>
-          </button>
-        </div>
-      </nav>
+      {/* Mobile: floating glass tab bar; "+" grows into a quick-action menu; More opens the drawer */}
+      <FloatingTabBar
+        ariaLabel="Operator mobile navigation"
+        className="lg:hidden"
+        hidden={isMobileOpen}
+        tabs={mobileTabs}
+        activeIndex={mobileActiveIndex}
+        onSelect={(id) => (id === 'more' ? setIsMobileOpen(true) : handleTabClick(id))}
+        holdHint="Tip: press and hold a tab for shortcuts"
+        accessory={
+          <QuickActions
+            open={isQuickOpen}
+            onOpenChange={setIsQuickOpen}
+            actions={[
+              { label: 'Add tour package', icon: Package, onSelect: () => setIsNewListingModalOpen(true) },
+              { label: 'Turn a WhatsApp chat into a lead', icon: MessageCircle, onSelect: () => handleTabClick('whatsapp') },
+              { label: `Reply to new leads${newLeadsCount ? ` (${newLeadsCount})` : ''}`, icon: Kanban, onSelect: () => handleTabClick('leads') },
+              { label: 'Update profile & licence', icon: Settings, onSelect: () => handleTabClick('profile') }
+            ]}
+          />
+        }
+      />
 
       {/* Modals rendered only when active */}
       <ErrorBoundary fallbackTitle="Modal failed to load">

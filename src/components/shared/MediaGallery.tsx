@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Play, X, Images } from 'lucide-react';
 import type { ListingMedia } from '../../types';
+import { useBackLayer } from '../../hooks/navHistory';
 
 /** Full-screen viewer: swipe or use arrow keys; Escape closes. */
 const MediaViewer: React.FC<{ media: ListingMedia[]; start: number; title: string; onClose: () => void }> = ({
@@ -14,6 +15,8 @@ const MediaViewer: React.FC<{ media: ListingMedia[]; start: number; title: strin
   const touchX = useRef<number | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const go = useCallback((d: number) => setIndex((i) => (i + d + media.length) % media.length), [media.length]);
+  // The phone's back button closes the viewer, not the dialog underneath.
+  useBackLayer(true, onClose, 2);
 
   useEffect(() => {
     const prevFocus = document.activeElement as HTMLElement | null;

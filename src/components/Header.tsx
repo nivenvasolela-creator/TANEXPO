@@ -27,6 +27,7 @@ import {
   X
 } from 'lucide-react';
 import { BrandMark } from './shared/BrandMark';
+import { useCompactTitle, useScrollCompact } from '../hooks/uiStores';
 
 export const Header: React.FC = () => {
   const {
@@ -54,6 +55,8 @@ export const Header: React.FC = () => {
     t
   } = useApp();
 
+  const compactTitle = useCompactTitle();
+  const barsCompact = useScrollCompact();
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isAdminVerifyOpen, setIsAdminVerifyOpen] = useState(false);
   const closeAdminVerify = useCallback(() => setIsAdminVerifyOpen(false), []);
@@ -119,9 +122,26 @@ export const Header: React.FC = () => {
             className="min-h-[44px] cursor-pointer group flex items-center gap-2 bg-transparent border-none p-0"
             title={currentView === 'tourist' ? 'Explore Tanzania' : 'Provider Dashboard'}
           >
-            <BrandMark size={38} />
-            <span className="font-serif font-bold text-xl sm:text-2xl tracking-tight text-[#284435] dark:text-[#EDF3EF]">
-              TAN<span className="text-[#B07A26] dark:text-[#E2B354]">EXPO</span>
+            <span className={`inline-flex transition-transform duration-300 ${barsCompact ? 'scale-90' : ''}`}>
+              <BrandMark size={38} />
+            </span>
+            {/* Collapsing title: the section's big heading takes the wordmark's place once it scrolls away */}
+            <span className="relative grid">
+              <span
+                className={`title-swap col-start-1 row-start-1 font-serif font-bold text-xl sm:text-2xl tracking-tight text-[#284435] dark:text-[#EDF3EF] ${
+                  compactTitle ? 'is-out' : ''
+                }`}
+              >
+                TAN<span className="text-[#B07A26] dark:text-[#E2B354]">EXPO</span>
+              </span>
+              <span
+                aria-live="polite"
+                className={`title-swap col-start-1 row-start-1 self-center font-sans font-bold text-[15px] sm:text-base text-[#1F2A24] dark:text-[#EDF3EF] whitespace-nowrap truncate max-w-[46vw] sm:max-w-none text-left ${
+                  compactTitle ? '' : 'is-in-from-below'
+                }`}
+              >
+                {compactTitle ?? ''}
+              </span>
             </span>
           </button>
 

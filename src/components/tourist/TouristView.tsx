@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Compass,
@@ -7,8 +7,17 @@ import {
   SlidersHorizontal,
   Map as MapIcon,
   Home,
-  Mountain
+  Mountain,
+  Search,
+  Sun,
+  ShieldCheck
 } from 'lucide-react';
+import { FloatingTabBar, FloatingTab, RoundGlassButton } from '../shared/FloatingTabBar';
+import { useBackLayer } from '../../hooks/navHistory';
+import { useSwipeTabs } from '../../hooks/useSwipeTabs';
+import { useCollapsingTitle, expandBars } from '../../hooks/uiStores';
+
+const TAB_ORDER = ['explore', 'places', 'map', 'requests', 'saved'] as const;
 import { TouristHome } from './TouristHome';
 import { ErrorBoundary } from '../ErrorBoundary';
 
@@ -49,6 +58,10 @@ const WriteReviewModal = lazy(() =>
   import('./WriteReviewModal').then((m) => ({ default: m.WriteReviewModal }))
 );
 
+const SearchSheet = lazy(() =>
+  import('./SearchSheet').then((m) => ({ default: m.SearchSheet }))
+);
+
 const TabFallback: React.FC = () => (
   <div className="rounded-3xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] p-8 text-center text-xs text-[#6B7A72] dark:text-[#8DA195]">
     Loading section...
@@ -70,17 +83,98 @@ export const TouristView: React.FC = () => {
     selectedDestination,
     checkoutLead,
     reviewingBooking,
+    setHomeCategory,
+    language,
     t
   } = useApp();
+
+  const sw = language === 'sw';
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const closeSearch = useCallback(() => setIsSearchOpen(false), []);
 
   // A new tab starts at the top instead of keeping the previous tab's scroll position.
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    expandBars();
   }, [touristTab]);
+
+  // Back button / back swipe on another tab returns to Home instead of leaving the app.
+  useBackLayer(touristTab !== 'explore', () => setTouristTab('explore'), 0);
+
+  // Swipe between tabs (not on the map: dragging there pans the map).
+  const slideDir = useSwipeTabs(contentRef, TAB_ORDER, touristTab, setTouristTab, touristTab !== 'map');
+
+  // The section's big title moves into the top bar once it scrolls away.
+  const compactTitles: Record<string, string> = {
+    explore: sw ? 'Gundua Tanzania' : 'Discover Tanzania',
+    places: sw ? 'Maeneo' : 'Places to visit',
+    requests: sw ? 'Maombi yangu' : 'My requests',
+    saved: sw ? 'Uliohifadhi' : 'Saved',
+    compliance: sw ? 'Kabla ya safari' : 'Before you travel'
+  };
+  useCollapsingTitle(contentRef, compactTitles[touristTab] ?? null, touristTab);
 
   const negotiatingCount = leads.filter((l) => l.status === 'Negotiating').length;
   const requestsCount = leads.length;
   const savedCount = savedProviderIds.length;
+  const quotesReady = negotiatingCount;
+
+  const mobileTabs: FloatingTab<(typeof TAB_ORDER)[number]>[] = [
+    {
+      id: 'explore',
+      label: t('nav.home', 'Home'),
+      icon: Home,
+      anim: 'pop',
+      shortcuts: [
+        { label: sw ? 'Tafuta' : 'Search', icon: Search, onSelect: () => setIsSearchOpen(true) },
+        { label: sw ? 'Safari na Wanyamapori' : 'Safari & Wildlife', icon: Compass, onSelect: () => { setHomeCategory('safari'); setTouristTab('explore'); } },
+        { label: sw ? 'Kupanda Milima' : 'Mountain climbing', icon: Mountain, onSelect: () => { setHomeCategory('mountain'); setTouristTab('explore'); } },
+        { label: sw ? 'Fukwe na Pwani' : 'Beaches', icon: Sun, onSelect: () => { setHomeCategory('beach'); setTouristTab('explore'); } }
+      ]
+    },
+    {
+      id: 'places',
+      label: t('nav.explore', 'Explore'),
+      icon: Mountain,
+      anim: 'drop',
+      shortcuts: [
+        { label: sw ? 'Maeneo kwenye ramani' : 'Places on the map', icon: MapIcon, onSelect: () => setTouristTab('map') },
+        { label: sw ? 'Kabla ya safari' : 'Before you travel', icon: ShieldCheck, onSelect: () => setTouristTab('compliance') }
+      ]
+    },
+    { id: 'map', label: t('nav.map', 'Map'), icon: MapIcon, anim: 'drop' },
+    {
+      id: 'requests',
+      label: t('nav.requests', 'Requests'),
+      icon: Bell,
+      anim: 'wiggle',
+      badge: requestsCount,
+      shortcuts: [
+        {
+          label: quotesReady > 0 ? (sw ? `Bei tayari (${quotesReady})` : `Quotes ready (${quotesReady})`) : sw ? 'Maombi yangu' : 'My requests',
+          icon: Bell,
+          onSelect: () => setTouristTab('requests')
+        },
+        ...(comparedProviderIds.length > 0
+          ? [{ label: `${t('compare', 'Compare')} (${comparedProviderIds.length})`, icon: SlidersHorizontal, onSelect: () => setIsCompareModalOpen(true) }]
+          : []),
+        { label: sw ? 'Tafuta safari mpya' : 'Find a new trip', icon: Search, onSelect: () => setIsSearchOpen(true) }
+      ]
+    },
+    {
+      id: 'saved',
+      label: t('saved', 'Saved'),
+      icon: Heart,
+      anim: 'beat',
+      badge: savedCount,
+      badgeClass: 'bg-[#284435] dark:bg-[#E8B94A] text-white dark:text-[#1C2C24]',
+      shortcuts:
+        comparedProviderIds.length > 0
+          ? [{ label: `${t('compare', 'Compare')} (${comparedProviderIds.length})`, icon: SlidersHorizontal, onSelect: () => setIsCompareModalOpen(true) }]
+          : undefined
+    }
+  ];
 
   return (
     <div className="space-y-6">
@@ -178,105 +272,41 @@ export const TouristView: React.FC = () => {
         )}
       </div>
 
-      {/* Main Content */}
-      <ErrorBoundary fallbackTitle="View failed to load">
-        <Suspense fallback={<TabFallback />}>
-          {touristTab === 'explore' && <TouristHome />}
-          {touristTab === 'places' && <PlacesExplore />}
-          {touristTab === 'map' && <TouristMapView />}
-          {touristTab === 'requests' && <MyRequestsView />}
-          {touristTab === 'saved' && <SavedProvidersView />}
-          {touristTab === 'compliance' && <ComplianceInfoView />}
-        </Suspense>
-      </ErrorBoundary>
-
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label="Tourist mobile navigation"
-        className="md:hidden fixed inset-x-3 bottom-floating z-30 glass glass-capsule rounded-[30px] border"
-      >
-        <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
-          <button
-            type="button"
-            onClick={() => setTouristTab('explore')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-bold transition-all cursor-pointer ${
-              touristTab === 'explore'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <Home className="w-4 h-4" />
-            <span>{t('nav.home', 'Home')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTouristTab('places')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-bold transition-all cursor-pointer ${
-              touristTab === 'places'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <Mountain className="w-4 h-4" />
-            <span>{t('nav.explore', 'Explore')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTouristTab('map')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-bold transition-all cursor-pointer ${
-              touristTab === 'map'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <MapIcon className="w-4 h-4" />
-            <span>{t('nav.map', 'Map')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTouristTab('requests')}
-            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-bold transition-all cursor-pointer ${
-              touristTab === 'requests'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <div className="relative">
-              <Bell className="w-4 h-4" />
-              {requestsCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D97843] text-white text-[9px] font-bold flex items-center justify-center">
-                  {requestsCount}
-                </span>
-              )}
-            </div>
-            <span>{t('nav.requests', 'Requests')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTouristTab('saved')}
-            className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-bold transition-all cursor-pointer ${
-              touristTab === 'saved'
-                ? 'text-[#1C2C24] dark:text-[#F3E2B3] tab-lens'
-                : 'text-[#6B7A72] dark:text-[#8DA195]'
-            }`}
-          >
-            <div className="relative">
-              <Heart className="w-4 h-4" />
-              {savedCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#284435] dark:bg-[#E8B94A] text-white dark:text-[#1C2C24] text-[9px] font-bold flex items-center justify-center">
-                  {savedCount}
-                </span>
-              )}
-            </div>
-            <span>{t('saved', 'Saved')}</span>
-          </button>
-
+      {/* Main Content: swipe left/right to change tab on phones; the new tab slides in */}
+      <div ref={contentRef}>
+        <div key={touristTab} className={slideDir ? `tab-in-${slideDir}` : ''}>
+          <ErrorBoundary fallbackTitle="View failed to load">
+            <Suspense fallback={<TabFallback />}>
+              {touristTab === 'explore' && <TouristHome />}
+              {touristTab === 'places' && <PlacesExplore />}
+              {touristTab === 'map' && <TouristMapView />}
+              {touristTab === 'requests' && <MyRequestsView />}
+              {touristTab === 'saved' && <SavedProvidersView />}
+              {touristTab === 'compliance' && <ComplianceInfoView />}
+            </Suspense>
+          </ErrorBoundary>
         </div>
-      </nav>
+      </div>
+
+      {/* Mobile: floating glass tab bar + search at the bottom */}
+      <FloatingTabBar
+        ariaLabel="Tourist mobile navigation"
+        className="md:hidden"
+        tabs={mobileTabs}
+        activeIndex={TAB_ORDER.indexOf(touristTab as (typeof TAB_ORDER)[number])}
+        onSelect={(id) => setTouristTab(id)}
+        holdHint={sw ? 'Bonyeza na ushikilie kichupo kupata njia za mkato' : 'Tip: press and hold a tab for shortcuts'}
+        accessory={
+          <RoundGlassButton label={sw ? 'Tafuta' : 'Search'} onClick={() => setIsSearchOpen(true)}>
+            <Search className="w-[22px] h-[22px]" strokeWidth={2.3} />
+          </RoundGlassButton>
+        }
+      />
+      {isSearchOpen && (
+        <Suspense fallback={null}>
+          <SearchSheet onClose={closeSearch} />
+        </Suspense>
+      )}
 
       {/* Conditionally Mounted Lazy Modal Overlays */}
       <ErrorBoundary fallbackTitle="Dialog failed to load">
