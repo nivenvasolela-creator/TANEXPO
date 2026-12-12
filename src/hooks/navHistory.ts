@@ -34,10 +34,42 @@ function isStaleEntry(): boolean {
   return id !== null && !stack.some((l) => l.id === id);
 }
 
+// Layers opened while a back step is still in flight; they get their entry once it lands.
+const pending: Layer[] = [];
+let stuckTimer: number | undefined;
+
 function goBackOverStaleEntry() {
+  // One back step at a time: history.back() is async, so a second call before the first lands
+  // would see the same stale entry and step back twice (out of the app).
+  if (skipPops > 0) return;
   if (isStaleEntry()) {
     skipPops++;
     window.history.back();
+    // If the browser ignores the step (no earlier entry), do not stay blocked.
+    window.clearTimeout(stuckTimer);
+    stuckTimer = window.setTimeout(() => {
+      if (skipPops > 0) {
+        skipPops = 0;
+        settle();
+      }
+    }, 1000);
+  }
+}
+
+function pushEntry(layer: Layer) {
+  const st = (window.history.state as Record<string, unknown> | null) || {};
+  const next = { ...st, [KEY]: layer.id };
+  // Reuse the entry of a layer that just closed (one dialog replacing another) instead of stacking.
+  if (isStaleEntry()) window.history.replaceState(next, '');
+  else window.history.pushState(next, '');
+}
+
+function settle() {
+  if (skipPops > 0) return;
+  window.clearTimeout(stuckTimer);
+  while (pending.length) {
+    const layer = pending.shift()!;
+    if (stack.includes(layer)) pushEntry(layer);
   }
 }
 
@@ -49,6 +81,7 @@ function install() {
       skipPops--;
       // Several layers closed at once: keep stepping back over their dead entries.
       goBackOverStaleEntry();
+      settle();
       return;
     }
     const top = stack[stack.length - 1];
@@ -60,6 +93,7 @@ function install() {
     // Landed on the entry of a layer that already closed (it was replaced while not on top):
     // step over it so the next back press does something visible.
     goBackOverStaleEntry();
+    settle();
   });
   // A reload keeps history.state: drop an entry left behind by a dialog that is no longer open.
   goBackOverStaleEntry();
@@ -70,11 +104,8 @@ install();
 export function openLayer(level: number, close: () => void): Layer {
   install();
   const layer: Layer = { id: ++seq, level, close, popped: false };
-  const st = (window.history.state as Record<string, unknown> | null) || {};
-  const next = { ...st, [KEY]: layer.id };
-  // Reuse the entry of a layer that just closed (one dialog replacing another) instead of stacking.
-  if (isStaleEntry()) window.history.replaceState(next, '');
-  else window.history.pushState(next, '');
+  if (skipPops > 0) pending.push(layer);
+  else pushEntry(layer);
   let i = stack.length;
   while (i > 0 && stack[i - 1].level > level) i--;
   stack.splice(i, 0, layer);

@@ -104,7 +104,7 @@ export const translations: Record<Language, Record<string, string>> = {
     'operating.as': 'Unaendesha Kama',
     'explore.tours': 'Gundua Ziara & Waongozaji',
     'my.requests': 'Maombi Yangu',
-    'saved': 'Zilizohifadhiwa',
+    'saved': 'Vipendwa',
     'laws': 'Sheria za TZS & Leseni',
     'nav.home': 'Nyumbani',
     'nav.explore': 'Gundua',

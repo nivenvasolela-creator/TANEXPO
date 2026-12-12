@@ -110,7 +110,7 @@ export const TouristView: React.FC = () => {
     explore: sw ? 'Gundua Tanzania' : 'Discover Tanzania',
     places: sw ? 'Maeneo' : 'Places to visit',
     requests: sw ? 'Maombi yangu' : 'My requests',
-    saved: sw ? 'Uliohifadhi' : 'Saved',
+    saved: sw ? 'Vipendwa' : 'Saved',
     compliance: sw ? 'Kabla ya safari' : 'Before you travel'
   };
   useCollapsingTitle(contentRef, compactTitles[touristTab] ?? null, touristTab);

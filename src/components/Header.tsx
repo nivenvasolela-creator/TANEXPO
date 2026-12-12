@@ -264,7 +264,7 @@ export const Header: React.FC = () => {
                           : 'bg-[#FAF7F2] dark:bg-[#0D1511] text-[#52645A] dark:text-[#B5C5BC] border-[#E8DFC9] dark:border-[#23352A] hover:bg-[#F3EFE6] dark:hover:bg-[#1A2820]'
                       }`}
                     >
-                      <span>🇬🇧 English</span>
+                      <span data-no-translate>🇬🇧 English</span>
                       {language === 'en' && <Check className="w-3 h-3 text-[#E8B94A]" />}
                     </button>
                     <button
@@ -276,7 +276,7 @@ export const Header: React.FC = () => {
                           : 'bg-[#FAF7F2] dark:bg-[#0D1511] text-[#52645A] dark:text-[#B5C5BC] border-[#E8DFC9] dark:border-[#23352A] hover:bg-[#F3EFE6] dark:hover:bg-[#1A2820]'
                       }`}
                     >
-                      <span>🇹🇿 Kiswahili</span>
+                      <span data-no-translate>🇹🇿 Kiswahili</span>
                       {language === 'sw' && <Check className="w-3 h-3 text-[#E8B94A]" />}
                     </button>
                   </div>
