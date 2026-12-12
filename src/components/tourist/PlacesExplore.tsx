@@ -85,7 +85,7 @@ export const PlacesExplore: React.FC = () => {
         <p className="text-xs font-bold uppercase tracking-wider text-[#D97843]">Where to go</p>
         <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#284435] dark:text-[#EDF3EF]">Places to visit in Tanzania</h1>
         <p className="text-sm text-[#6B7A72] dark:text-[#8DA195]">
-          {nowCount} of {destinations.length} places are at their best in {MONTH_NAMES[month]}.
+          {`${nowCount} of ${destinations.length} places are at their best in ${MONTH_NAMES[month]}.`}
         </p>
       </header>
 

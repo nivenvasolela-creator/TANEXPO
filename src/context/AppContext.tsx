@@ -237,6 +237,8 @@ function clearCachedCatalog(): void {
   }
 }
 
+let swahiliLoaded = false;
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Language
   const [language, setLanguageState] = useState<Language>(() => {
@@ -248,6 +250,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLanguageState(lang);
     localStorage.setItem(STORAGE_KEYS.LANGUAGE, lang);
   };
+
+  // Swahili for everything on screen (src/i18n/domTranslator.ts). Loaded only when needed,
+  // so English users never download the phrase list.
+  useEffect(() => {
+    let cancelled = false;
+    document.documentElement.lang = language;
+    if (language === 'sw') {
+      swahiliLoaded = true;
+      import('../i18n/domTranslator').then((m) => {
+        if (!cancelled) m.enableSwahili();
+      });
+    } else if (swahiliLoaded) {
+      import('../i18n/domTranslator').then((m) => m.disableSwahili());
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
 
   const t = (key: string, fallback?: string): string => {
     const langDict = translations[language];
