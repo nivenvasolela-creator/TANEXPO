@@ -231,7 +231,13 @@ const azamAdapter: GatewayAdapter = {
   name: 'azampay',
   maxCollectionTZS: 5_000_000, // AzamPay MNO checkout: "Value range: 0 to 5,000,000"
   async startCollection(req) {
-    const token = await azamAccessToken();
+    let token: string;
+    try {
+      token = await azamAccessToken();
+    } catch (err: any) {
+      // No login = the request was never sent: a definite failure, not "maybe it went through".
+      throw new GatewayRefusedError(String(err?.message || err));
+    }
     const res = await fetch(`${azamUrls().api}/azampay/mno/checkout`, {
       method: 'POST',
       headers: {
@@ -265,7 +271,9 @@ const azamAdapter: GatewayAdapter = {
     // Defences: secret token in the callback URL (checked by the route), RSA signature,
     // the reference must match one of our pending requests, and the amount must match.
     const b = (req.body || {}) as Record<string, unknown>;
-    const intentId = typeof b.utilityref === 'string' ? b.utilityref : '';
+    // utilityref carries our externalId; fall back to externalreference if AzamPay swaps them.
+    const pick = (v: unknown) => (typeof v === 'string' && v.startsWith('pi_') ? v : '');
+    const intentId = pick(b.utilityref) || pick(b.externalreference) || (typeof b.utilityref === 'string' ? b.utilityref : '');
     if (!intentId) return null;
     if (!(await azamSignatureOk(b))) return null;
     const status = String(b.transactionstatus || '').toLowerCase();
@@ -281,6 +289,21 @@ const azamAdapter: GatewayAdapter = {
     };
   }
 };
+
+/** Can the server log in to AzamPay with its settings? Cached for 5 minutes. No secrets returned. */
+let azamLoginCheck: { at: number; result: string } | null = null;
+export async function checkAzamLogin(): Promise<string> {
+  if (azamLoginCheck && Date.now() - azamLoginCheck.at < 5 * 60_000) return azamLoginCheck.result;
+  let result = 'ok';
+  try {
+    azamToken = null;
+    await azamAccessToken();
+  } catch (err: any) {
+    result = `failed: ${String(err?.message || err).slice(0, 120)}`;
+  }
+  azamLoginCheck = { at: Date.now(), result };
+  return result;
+}
 
 export function getGatewayAdapter(): GatewayAdapter | null {
   const gw = getPaymentGateway();

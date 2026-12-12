@@ -116,6 +116,9 @@ async function startServer() {
     })
   );
 
+  // Payment companies may post callbacks as form data instead of JSON.
+  app.use('/api/payments/webhook', express.urlencoded({ extended: false, limit: '100kb' }));
+
   // Clean 400 on malformed JSON bodies
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     if (err && err.type === 'entity.parse.failed') {

@@ -3,10 +3,41 @@ import { getDb } from '../db.js';
 import { requireAuth, requireRole, messageLimiter } from '../auth.js';
 import { normalizePhone } from '../phone.js';
 import { getPaymentGateway } from '../config.js';
-import { GatewayRefusedError, getGatewayAdapter, MOBILE_RAILS, signMockPayload, webhookTokenMatches, type MobileRail } from './gateways.js';
+import { checkAzamLogin, GatewayRefusedError, getGatewayAdapter, MOBILE_RAILS, signMockPayload, webhookTokenMatches, type MobileRail } from './gateways.js';
 import { applyGatewayEvent, ledgerSummary, newId, publicIntent } from './service.js';
 
 export const paymentsRouter = express.Router();
+
+/**
+ * What happened recently, kept in memory for troubleshooting without server logs (no phone numbers,
+ * no secrets): last payment request to the company and last callbacks from it.
+ */
+const diag: {
+  lastStart: null | { at: string; outcome: string; ms: number; detail?: string };
+  callbacks: { at: string; contentType: string; result: string; status?: string }[];
+} = { lastStart: null, callbacks: [] };
+const noteCallback = (req: Request, result: string) => {
+  const b: any = req.body || {};
+  diag.callbacks.unshift({
+    at: nowIso(),
+    contentType: String(req.headers['content-type'] || '').slice(0, 60),
+    result,
+    status: typeof b.transactionstatus === 'string' ? b.transactionstatus.slice(0, 20) : undefined
+  });
+  diag.callbacks.length = Math.min(diag.callbacks.length, 10);
+};
+
+/** Public health of the payment connection (no secrets): is login OK, are callbacks arriving? */
+paymentsRouter.get('/status', async (_req: Request, res: Response) => {
+  const adapter = getGatewayAdapter();
+  res.json({
+    gateway: adapter?.name || 'none',
+    env: adapter?.name === 'azampay' ? process.env.AZAMPAY_ENV || 'sandbox' : undefined,
+    login: adapter?.name === 'azampay' ? await checkAzamLogin() : undefined,
+    lastPaymentRequest: diag.lastStart,
+    recentCallbacks: diag.callbacks
+  });
+});
 
 const nowIso = () => new Date().toISOString();
 const PENDING_WINDOW_MS = 2 * 60_000; // one "approve on your phone" request at a time per booking
@@ -106,9 +137,11 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
     // AzamPay's sandbox takes ~40 s to accept a request; phones on mobile data give up long before.
     // So the request runs in the background: answer within a few seconds either way, and the app
     // shows "Approve on your phone" and polls. Only a clear refusal marks the payment failed.
+    const t0 = Date.now();
     const start = adapter
       .startCollection({ intentId: id, amountTZS: amount, msisdn, rail })
       .then(async (r) => {
+        diag.lastStart = { at: nowIso(), outcome: 'accepted', ms: Date.now() - t0 };
         await db.query('UPDATE payment_intents SET gateway_ref = $1, updated_at = $2 WHERE id = $3 AND gateway_ref IS NULL', [
           r.gatewayRef,
           nowIso(),
@@ -117,6 +150,7 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
       })
       .catch(async (err: any) => {
         const refused = err instanceof GatewayRefusedError;
+        diag.lastStart = { at: nowIso(), outcome: refused ? 'refused' : 'no answer', ms: Date.now() - t0, detail: String(err?.message || err).slice(0, 120) };
         // Technical detail goes to the server log only (no phone number); the traveler gets a plain reason.
         console.warn(JSON.stringify({ evt: 'payment_start_failed', intent: id, gateway: adapter.name, refused, error: String(err?.message || err).slice(0, 200) }));
         if (!refused) return; // timeout / network: it may still go through; the callback decides
@@ -171,16 +205,19 @@ paymentsRouter.post('/webhook/:gateway/:token?', async (req: Request, res: Respo
     return;
   }
   if (adapter.name !== 'mock' && !webhookTokenMatches(String(req.params.token || ''))) {
+    noteCallback(req, 'wrong link token');
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }
   const ev = await adapter.parseWebhook(req);
   if (!ev) {
+    noteCallback(req, 'unreadable or bad signature');
     res.status(401).json({ error: 'Invalid callback' });
     return;
   }
   try {
     const result = await applyGatewayEvent(adapter.name, ev, req.body);
+    noteCallback(req, result);
     console.log(JSON.stringify({ timestamp: nowIso(), event: 'payment_webhook', gateway: adapter.name, kind: ev.kind, result }));
     res.json({ received: true, result });
   } catch (err: any) {
