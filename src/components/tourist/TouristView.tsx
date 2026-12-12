@@ -61,9 +61,8 @@ const WriteReviewModal = lazy(() =>
   import('./WriteReviewModal').then((m) => ({ default: m.WriteReviewModal }))
 );
 
-const SearchSheet = lazy(() =>
-  import('./SearchSheet').then((m) => ({ default: m.SearchSheet }))
-);
+const loadSearchSheet = () => import('./SearchSheet');
+const SearchSheet = lazy(() => loadSearchSheet().then((m) => ({ default: m.SearchSheet })));
 
 const TabFallback: React.FC = () => (
   <div className="rounded-3xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] p-8 text-center text-xs text-[#6B7A72] dark:text-[#8DA195]">
@@ -96,6 +95,15 @@ export const TouristView: React.FC = () => {
   const contentRef = useRef<HTMLDivElement>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const closeSearch = useCallback(() => setIsSearchOpen(false), []);
+  // Fetch the search screen in the background once the page is idle, so the first tap opens it instantly.
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    const id = w.requestIdleCallback ? w.requestIdleCallback(() => void loadSearchSheet()) : window.setTimeout(() => void loadSearchSheet(), 2500);
+    return () => {
+      if (!w.requestIdleCallback) window.clearTimeout(id);
+    };
+  }, []);
+
   useEffect(() => {
     const open = () => setIsSearchOpen(true);
     window.addEventListener(OPEN_SEARCH_EVENT, open);

@@ -62,6 +62,10 @@ body {
   outline: 2px solid #D97843;
   outline-offset: 2px;
 }
+/* Fields inside a pill that shows its own focus border (focus-within) skip the second ring. */
+[data-focus-ring='parent']:focus-visible {
+  outline: none;
+}
 
 /* Safe-area padding helper for mobile bottom bars & sheets */
 .safe-bottom {
