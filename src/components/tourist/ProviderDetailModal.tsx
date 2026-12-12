@@ -166,13 +166,6 @@ export const ProviderDetailModal: React.FC = () => {
         <div className="p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 overflow-y-auto space-y-6 flex-1 bg-[#FAF7F2] dark:bg-[#0D1511] transition-colors">
           {activeTab === 'packages' && (
             <div className="space-y-4">
-              <div className="bg-[#EAF3EC] dark:bg-emerald-950/40 p-3.5 rounded-2xl border border-[#CDE3D4] dark:border-emerald-800/60 flex items-center justify-between gap-3 text-xs text-[#284435] dark:text-emerald-300">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#284435] dark:text-emerald-400 shrink-0" />
-                  <span><strong>Bank of Tanzania Legal Rate Guarantee:</strong> All packages are priced transparently in TZS with no hidden fees.</span>
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 gap-4">
                 {providerListings.map((pkg) => (
                   <div

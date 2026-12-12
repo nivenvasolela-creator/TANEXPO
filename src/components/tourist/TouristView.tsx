@@ -15,7 +15,7 @@ import {
 import { FloatingTabBar, FloatingTab, RoundGlassButton } from '../shared/FloatingTabBar';
 import { useBackLayer } from '../../hooks/navHistory';
 import { useSwipeTabs } from '../../hooks/useSwipeTabs';
-import { useCollapsingTitle, expandBars } from '../../hooks/uiStores';
+import { useCollapsingTitle, expandBars, OPEN_SEARCH_EVENT } from '../../hooks/uiStores';
 
 const TAB_ORDER = ['explore', 'places', 'map', 'requests', 'saved'] as const;
 import { TouristHome } from './TouristHome';
@@ -92,6 +92,11 @@ export const TouristView: React.FC = () => {
   const contentRef = useRef<HTMLDivElement>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const closeSearch = useCallback(() => setIsSearchOpen(false), []);
+  useEffect(() => {
+    const open = () => setIsSearchOpen(true);
+    window.addEventListener(OPEN_SEARCH_EVENT, open);
+    return () => window.removeEventListener(OPEN_SEARCH_EVENT, open);
+  }, []);
 
   // A new tab starts at the top instead of keeping the previous tab's scroll position.
   useEffect(() => {

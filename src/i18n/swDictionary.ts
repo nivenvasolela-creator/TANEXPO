@@ -4,6 +4,16 @@
 // To find English text that has no Swahili yet: node scripts/i18n-extract.mjs --missing
 // Written by a non-native speaker: corrections from native speakers are welcome.
 export const SW: Record<string, string> = {
+  "Trips with licensed local operators, booked direct.": "Safari na waendeshaji wa ndani wenye leseni, moja kwa moja.",
+  "Theme": "Mandhari",
+  "Light": "Mwanga",
+  "Dark": "Giza",
+  "Add budget, pickup or notes": "Ongeza bajeti, mahali pa kuchukuliwa au maelezo",
+  "Optional": "Si lazima",
+  "Show {0} on the map": "Onyesha {0} kwenye ramani",
+  "Everything in Tanzania": "Kila kitu, kote Tanzania",
+  "See all": "Ona zote",
+  "Every licence is checked by TANEXPO": "Kila leseni hukaguliwa na TANEXPO",
   "and": "na",
   "seal.": ".",
   "Northern Circuit Tour Operator": "Mwendeshaji wa Safari wa Njia ya Kaskazini",

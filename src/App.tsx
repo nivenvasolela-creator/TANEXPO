@@ -96,34 +96,16 @@ const MainLayout: React.FC = () => {
       {/* Floating Theme Toggle */}
 
       {/* Footer */}
-      <footer className="bg-[#1C2C24] dark:bg-[#0A100D] text-[#E4DFD5] border-t border-[#2A3F33] dark:border-[#1A2820] py-10 pb-32 md:pb-10 mt-12 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pb-8 border-b border-white/10">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <BrandMark size={34} tile={false} />
-                <span className="font-serif font-bold text-2xl text-white">
-                  TAN<span className="text-[#E2B354]">EXPO</span>
-                </span>
-                <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800">
-                  Tanzania National Tourism OS
-                </span>
-              </div>
-              <p className="text-xs text-[#BED0C5] max-w-md">
-                Bridging licensed Tanzanian tour operators with global travelers through direct CRM management, dynamic quoting, and legal TZS currency settlement.
-              </p>
+      <footer className="bg-[#1C2C24] dark:bg-[#0A100D] text-[#E4DFD5] border-t border-[#2A3F33] dark:border-[#1A2820] py-8 pb-32 md:pb-8 mt-12 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+          <div className="pb-6 border-b border-white/10 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <BrandMark size={30} tile={false} />
+              <span className="font-serif font-bold text-xl text-white">
+                TAN<span className="text-[#E2B354]">EXPO</span>
+              </span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[#BED0C5]">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#E8B94A]" />
-                <span>Tourism Act (No. 29 of 2008) Compliant</span>
-              </div>
-              <span>•</span>
-              <div>
-                <span>Bank of Tanzania (BOT) TZS Official Directive</span>
-              </div>
-            </div>
+            <p className="text-sm text-[#BED0C5]">Trips with licensed local operators, booked direct.</p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#8A9790]">
