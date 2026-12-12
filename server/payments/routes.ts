@@ -88,6 +88,12 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
       res.status(409).json({ error: 'This booking has no valid price. Ask the operator to send a quote.' });
       return;
     }
+    if (adapter.maxCollectionTZS && amount > adapter.maxCollectionTZS) {
+      res.status(409).json({
+        error: `Mobile money takes at most TZS ${adapter.maxCollectionTZS.toLocaleString('en-US')} per payment. Ask the operator about paying a deposit.`
+      });
+      return;
+    }
 
     const id = newId('pi');
     const at = nowIso();
@@ -156,7 +162,7 @@ paymentsRouter.post('/webhook/:gateway/:token?', async (req: Request, res: Respo
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }
-  const ev = adapter.parseWebhook(req);
+  const ev = await adapter.parseWebhook(req);
   if (!ev) {
     res.status(401).json({ error: 'Invalid callback' });
     return;

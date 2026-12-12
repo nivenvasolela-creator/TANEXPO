@@ -1,8 +1,9 @@
 # Payments: how they work
 
 Status (2026-12-12): the code is built and tested against a **test payment company** (`mock`).
-The AzamPay connection is written but has **not** been run against AzamPay's sandbox yet: nothing
-real has moved. Do not switch on `PAYMENTS_MODE=live` until the sandbox checklist at the bottom is done.
+The AzamPay connection was checked against AzamPay's official API spec
+(developerdocs.azampay.co.tz, `/tanzania/v1/schema.json`) and its sandbox endpoints answer as
+expected, but it has **not** been run with real sandbox keys yet: nothing real has moved. Do not switch on `PAYMENTS_MODE=live` until the sandbox checklist at the bottom is done.
 
 ## The idea in one picture
 
@@ -31,7 +32,9 @@ saved one yet, the payout waits (`waiting_for_account`) and goes out the moment 
 3. **The phone.** The payment company sends the PIN prompt. The app shows "Approve on your phone" and
    checks `GET /api/payments/intents/:id` every 3 seconds for up to 3 minutes.
 4. **The callback.** The payment company calls `POST /api/payments/webhook/<gateway>/<token>`. The server:
-   - checks the secret token in the URL (AzamPay does not sign callbacks) or the HMAC signature (mock);
+   - checks the secret token in the URL, plus AzamPay's RSA signature (SHA-256 over
+     utilityref+externalreference+transactionstatus+operator, public key from
+     `/azampay/v1/public-key`, cached 24h; required when `AZAMPAY_ENV=production`), or the HMAC signature (mock);
    - stores the event first, so a repeated callback changes nothing;
    - ignores a late "failed" after a success;
    - marks the payment `needs_review` if the amount paid differs from the amount due;
@@ -42,6 +45,13 @@ saved one yet, the payout waits (`waiting_for_account`) and goes out the moment 
 6. **Payout.** Sent right after the commit. When the payout succeeds, the ledger records Dr `operator_payable` / Cr `gateway_cash`
    and the operator's transaction shows Paid. Failed payouts are retried by the scheduler (up to 5 tries).
    With AzamPay, automatic payouts are **off** (`manual`) until AzamPay confirms disbursement or split settlement.
+
+## Limits
+
+- AzamPay mobile-money checkout accepts at most **5,000,000 TZS per payment**. Larger bookings are
+  refused with a clear message for now; deposits/instalments are a later build.
+- AzamPay has a disburse API, but it needs a checksum whose fields AzamPay gives each merchant, so
+  payouts stay `manual` until that is agreed with them.
 
 ## Settings (server environment)
 
@@ -72,8 +82,8 @@ payout waiting for an account, retry after decline, already paid, ledger balance
 
 ## Before real money (AzamPay sandbox checklist)
 
-1. Sandbox keys in the server env; confirm the token, checkout and callback formats match the adapter
-   (`server/payments/gateways.ts` was written from AzamPay's public docs and has not been run).
+1. Sandbox keys in the server env (Northflank secrets, never git); run a sandbox payment and
+   confirm the callback arrives and verifies (`server/payments/gateways.ts`).
 2. Pay in the sandbox with each network; send the same callback twice and out of order.
 3. Ask AzamPay (and PayIn / Flutterwave): split settlement or disbursement API for TZS mobile money?
    Fees? Settlement time? Then turn on automatic payouts in the adapter.

@@ -49,7 +49,9 @@ export interface GatewayAdapter {
    */
   startPayout(req: PayoutRequest): Promise<{ status: 'sent' | 'pending'; gatewayRef: string }>;
   /** Checks a callback really came from the company and turns it into an event, or returns null. */
-  parseWebhook(req: Request): GatewayEvent | null;
+  parseWebhook(req: Request): GatewayEvent | null | Promise<GatewayEvent | null>;
+  /** Largest single payment the company accepts (TZS), if it has a limit. */
+  readonly maxCollectionTZS?: number;
 }
 
 export class PayoutUnsupportedError extends Error {}
@@ -149,8 +151,57 @@ async function azamAccessToken(): Promise<string> {
   return token;
 }
 
+/**
+ * AzamPay signs every callback with RSA (SHA-256, PKCS#1 v1.5) over
+ * {utilityref}{externalreference}{transactionstatus}{operator}. The public key comes from
+ * GET {api}/azampay/v1/public-key?format=Pem; it is cached for a day and re-fetched once if a
+ * signature does not verify (key rotation).
+ */
+let azamPublicKey: { pem: string; fetchedAt: number } | null = null;
+async function azamGetPublicKey(force = false): Promise<string> {
+  if (!force && azamPublicKey && Date.now() - azamPublicKey.fetchedAt < 24 * 3600_000) return azamPublicKey.pem;
+  const token = await azamAccessToken();
+  const res = await fetch(`${azamUrls().api}/azampay/v1/public-key?format=Pem`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(process.env.AZAMPAY_API_KEY ? { 'x-api-key': process.env.AZAMPAY_API_KEY } : {})
+    },
+    signal: AbortSignal.timeout(15_000)
+  });
+  const body: any = await res.json().catch(() => ({}));
+  if (!res.ok || typeof body?.publicKey !== 'string') throw new Error(`AzamPay public key unavailable (${res.status})`);
+  azamPublicKey = { pem: body.publicKey, fetchedAt: Date.now() };
+  return body.publicKey;
+}
+
+export function verifyAzamSignature(b: Record<string, unknown>, pem: string): boolean {
+  const sig = typeof b.signature === 'string' ? b.signature : '';
+  if (!sig) return false;
+  const data = `${b.utilityref ?? ''}${b.externalreference ?? ''}${b.transactionstatus ?? ''}${b.operator ?? ''}`;
+  try {
+    return crypto.verify('sha256', Buffer.from(data, 'utf8'), { key: pem, padding: crypto.constants.RSA_PKCS1_PADDING }, Buffer.from(sig, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+async function azamSignatureOk(b: Record<string, unknown>): Promise<boolean> {
+  if (typeof b.signature !== 'string' || !b.signature) {
+    // Production callbacks must be signed. The sandbox may omit it; the URL token still guards it.
+    return process.env.AZAMPAY_ENV !== 'production';
+  }
+  try {
+    if (verifyAzamSignature(b, await azamGetPublicKey())) return true;
+    return verifyAzamSignature(b, await azamGetPublicKey(true));
+  } catch (err: any) {
+    console.warn(JSON.stringify({ evt: 'azampay_public_key_error', error: String(err?.message || err).slice(0, 200) }));
+    return false; // AzamPay retries callbacks; better late than unverified
+  }
+}
+
 const azamAdapter: GatewayAdapter = {
   name: 'azampay',
+  maxCollectionTZS: 5_000_000, // AzamPay MNO checkout: "Value range: 0 to 5,000,000"
   async startCollection(req) {
     const token = await azamAccessToken();
     const res = await fetch(`${azamUrls().api}/azampay/mno/checkout`, {
@@ -162,7 +213,7 @@ const azamAdapter: GatewayAdapter = {
       },
       body: JSON.stringify({
         accountNumber: req.msisdn.replace(/^\+/, ''),
-        amount: String(req.amountTZS),
+        amount: req.amountTZS,
         currency: 'TZS',
         externalId: req.intentId,
         provider: AZAM_PROVIDER[req.rail]
@@ -170,24 +221,25 @@ const azamAdapter: GatewayAdapter = {
       signal: AbortSignal.timeout(30_000)
     });
     const body: any = await res.json().catch(() => ({}));
-    if (!res.ok || body?.success === false) {
+    if (!res.ok || body?.success !== true) {
       throw new Error(typeof body?.message === 'string' ? body.message : `AzamPay refused the request (${res.status})`);
     }
     return { gatewayRef: String(body?.transactionId || '') };
   },
   async startPayout() {
-    // AzamPay's disbursement API must be confirmed with AzamPay (or their split settlement used
-    // instead) before money is sent automatically. Until then payouts wait for a person.
+    // AzamPay has a disburse API, but it needs a checksum whose fields AzamPay gives each merchant.
+    // Until that is confirmed with AzamPay, payouts wait for a person.
     throw new PayoutUnsupportedError('Automatic AzamPay payouts are not switched on yet');
   },
-  parseWebhook(req) {
-    // AzamPay callbacks are not signed. Defences: the secret token in the callback URL (checked by
-    // the route), the reference must match one of our pending requests, and the amount must match.
-    const b = req.body || {};
+  async parseWebhook(req) {
+    // Defences: secret token in the callback URL (checked by the route), RSA signature,
+    // the reference must match one of our pending requests, and the amount must match.
+    const b = (req.body || {}) as Record<string, unknown>;
     const intentId = typeof b.utilityref === 'string' ? b.utilityref : '';
     if (!intentId) return null;
+    if (!(await azamSignatureOk(b))) return null;
     const status = String(b.transactionstatus || '').toLowerCase();
-    const ref = String(b.reference || b.fspReferenceId || '');
+    const ref = String(b.reference || b.externalreference || b.transid || '');
     return {
       kind: 'collection',
       eventKey: `azampay:${ref || crypto.createHash('sha256').update(JSON.stringify(b)).digest('hex')}:${status}`,

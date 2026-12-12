@@ -59,6 +59,12 @@ run_suite hardening node scripts/hardening-test.mjs
 run_suite money node scripts/money-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite run_suite payments node scripts/payments-test.mjs
 
+if npx tsx scripts/azampay-signature-test.ts > "$WORK/azsig.log" 2>&1; then
+  echo "ok    azampay-signature: $(tail -1 "$WORK/azsig.log")"
+else
+  echo "FAIL  azampay-signature"; tail -25 "$WORK/azsig.log"; FAILED=1
+fi
+
 # Supabase Storage mode starts its own server against a stand-in Storage API.
 if node scripts/storage-test.mjs > "$WORK/storage.log" 2>&1; then
   echo "ok    storage: $(tail -1 "$WORK/storage.log")"

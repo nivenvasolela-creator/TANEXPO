@@ -1837,4 +1837,5 @@ export const SW: Record<string, string> = {
   "The payment company did not accept the request. Check the number and network, or try again in a minute.": "Kampuni ya malipo haikukubali ombi. Angalia namba na mtandao, au jaribu tena baada ya dakika moja.",
   "Payment was declined on the phone": "Malipo yalikataliwa kwenye simu",
   "The payment was not approved": "Malipo hayakuidhinishwa",
+  "Mobile money takes at most TZS {0} per payment. Ask the operator about paying a deposit.": "Pesa ya simu inapokea hadi TZS {0} kwa malipo moja. Muulize mwendeshaji kuhusu kulipa amana.",
 };
