@@ -308,10 +308,12 @@ export const SearchSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <p className={sectionTitle}>{sw ? 'Waendeshaji' : 'Operators'}</p>
               <div className="space-y-2">
                 {results.operators.map((p) => {
-                  const cover = listings
-                    .filter((l) => l.providerId === p.id)
-                    .map((l) => coverPhoto(l.media))
-                    .find(Boolean);
+                  const cover =
+                    coverPhoto(p.media) ||
+                    listings
+                      .filter((l) => l.providerId === p.id)
+                      .map((l) => coverPhoto(l.media))
+                      .find(Boolean);
                   return (
                     <button key={p.id} type="button" className={row} onClick={() => pick(() => setSelectedProvider(p))}>
                       {cover ? (

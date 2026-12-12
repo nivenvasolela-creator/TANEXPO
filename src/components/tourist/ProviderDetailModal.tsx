@@ -164,6 +164,9 @@ export const ProviderDetailModal: React.FC = () => {
 
         {/* Modal Body Content (Scrollable) */}
         <div className="p-4 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-6 overflow-y-auto space-y-6 flex-1 bg-[#FAF7F2] dark:bg-[#0D1511] transition-colors">
+          {activeTab === 'packages' && selectedProvider.media && selectedProvider.media.length > 0 && (
+            <MediaGallery media={selectedProvider.media} title={selectedProvider.name} />
+          )}
           {activeTab === 'packages' && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4">

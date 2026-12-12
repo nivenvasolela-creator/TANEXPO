@@ -1,12 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ImagePlus, Star, Trash2, Loader2, Film, AlertCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { ListingPackage, ListingMedia } from '../../types';
+import type { ListingPackage, ListingMedia, Provider } from '../../types';
+import { PhotoViewer, type ViewerItem } from '../shared/PhotoViewer';
 
 const MAX_PHOTO_EDGE = 1920;
 const MAX_VIDEO_MB = 40;
-const MAX_PHOTOS = 12;
-const MAX_VIDEOS = 3;
 
 /**
  * Re-draws a photo on a canvas at most 1920px wide/tall as JPEG. This keeps uploads small on
@@ -33,14 +32,14 @@ async function preparePhoto(file: File): Promise<Blob | null> {
 }
 
 function upload(
-  listingId: number,
+  endpoint: string,
   body: Blob,
   contentType: string,
   onProgress: (fraction: number) => void
 ): Promise<{ ok: boolean; data: any }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/listings/${listingId}/media`);
+    xhr.open('POST', `${endpoint}/media`);
     xhr.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('tanexpo_auth_token') || ''}`);
     xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (e) => {
@@ -67,14 +66,37 @@ interface Pending {
   kind: 'image' | 'video';
 }
 
-export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ listing }) => {
-  const { replaceListing } = useApp();
+interface MediaManagerProps {
+  /** e.g. /api/listings/5 or /api/providers/3 */
+  endpoint: string;
+  media: ListingMedia[];
+  /** Key of the updated record in the server's reply: "listing" or "provider". */
+  resultKey: 'listing' | 'provider';
+  onUpdated: (record: any) => void;
+  maxPhotos: number;
+  maxVideos: number;
+  title: string;
+  hint: string;
+}
+
+/** Upload, preview, reorder (cover) and remove photos and videos of a package or business profile. */
+const MediaManager: React.FC<MediaManagerProps> = ({
+  endpoint,
+  media,
+  resultKey,
+  onUpdated,
+  maxPhotos: MAX_PHOTOS,
+  maxVideos: MAX_VIDEOS,
+  title,
+  hint
+}) => {
+  const [viewer, setViewer] = useState<number | null>(null);
+  const viewerItems = useMemo<ViewerItem[]>(() => media.map((m) => ({ kind: m.kind, url: m.url })), [media]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const media: ListingMedia[] = listing.media || [];
   const photos = media.filter((m) => m.kind === 'image').length;
   const videos = media.filter((m) => m.kind === 'video').length;
 
@@ -95,11 +117,11 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
         continue;
       }
       if (isImage && photoSlots <= 0) {
-        problems.push(`${file.name}: a package can have at most ${MAX_PHOTOS} photos.`);
+        problems.push(`${file.name}: you can add at most ${MAX_PHOTOS} photos here.`);
         continue;
       }
       if (isVideo && videoSlots <= 0) {
-        problems.push(`${file.name}: a package can have at most ${MAX_VIDEOS} videos.`);
+        problems.push(`${file.name}: you can add at most ${MAX_VIDEOS} videos here.`);
         continue;
       }
       if (isVideo && file.size > MAX_VIDEO_MB * 1024 * 1024) {
@@ -122,13 +144,12 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
 
       const key = `${file.name}-${Date.now()}-${Math.random()}`;
       setPending((p) => [...p, { key, name: file.name, progress: 0, kind: isVideo ? 'video' : 'image' }]);
-      const result = await upload(listing.id, body, contentType, (fraction) =>
+      const result = await upload(endpoint, body, contentType, (fraction) =>
         setPending((p) => p.map((x) => (x.key === key ? { ...x, progress: fraction } : x)))
       );
       setPending((p) => p.filter((x) => x.key !== key));
-      if (result.ok && result.data.listing) {
-        replaceListing(result.data.listing);
-        listing = result.data.listing;
+      if (result.ok && result.data[resultKey]) {
+        onUpdated(result.data[resultKey]);
         if (isVideo) videoSlots -= 1;
         else photoSlots -= 1;
       } else {
@@ -142,9 +163,9 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
   const remove = async (item: ListingMedia) => {
     setBusyId(item.id);
     try {
-      const res = await fetch(`/api/listings/${listing.id}/media/${item.id}`, { method: 'DELETE', headers: authHeaders() });
+      const res = await fetch(`${endpoint}/media/${item.id}`, { method: 'DELETE', headers: authHeaders() });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.listing) replaceListing(data.listing);
+      if (res.ok && data[resultKey]) onUpdated(data[resultKey]);
       else setErrors([data.error || 'Could not remove it.']);
     } finally {
       setBusyId(null);
@@ -154,9 +175,9 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
   const makeCover = async (item: ListingMedia) => {
     setBusyId(item.id);
     try {
-      const res = await fetch(`/api/listings/${listing.id}/media/${item.id}/cover`, { method: 'PUT', headers: authHeaders() });
+      const res = await fetch(`${endpoint}/media/${item.id}/cover`, { method: 'PUT', headers: authHeaders() });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.listing) replaceListing(data.listing);
+      if (res.ok && data[resultKey]) onUpdated(data[resultKey]);
     } finally {
       setBusyId(null);
     }
@@ -165,29 +186,36 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
   const coverId = media.find((m) => m.kind === 'image')?.id;
 
   return (
-    <section className="space-y-3" aria-label="Photos and videos">
+    <section className="space-y-3" aria-label={title}>
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold text-[#284435] dark:text-[#EDF3EF]">Photos & videos</h3>
+          <h3 className="text-sm font-bold text-[#284435] dark:text-[#EDF3EF]">{title}</h3>
           <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">
-            Travelers book what they can see. Add your vehicles, camps and real trips. {photos}/{MAX_PHOTOS} photos · {videos}/{MAX_VIDEOS} videos
+            {hint} {photos}/{MAX_PHOTOS} photos · {videos}/{MAX_VIDEOS} videos
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-        {media.map((m) => (
+        {media.map((m, i) => (
           <div key={m.id} className="relative aspect-square rounded-xl overflow-hidden bg-[#1C2C24] group">
+            <button
+              type="button"
+              onClick={() => setViewer(i)}
+              aria-label={m.kind === 'image' ? `See photo ${i + 1} full screen` : `Play video ${i + 1} full screen`}
+              className="absolute inset-0 w-full h-full cursor-zoom-in"
+            >
             {m.kind === 'image' ? (
               <img src={m.url} alt="" className="w-full h-full object-cover" loading="lazy" />
             ) : (
               <>
-                <video src={`${m.url}#t=0.5`} className="w-full h-full object-cover" muted playsInline preload="metadata" />
+                <video src={`${m.url}#t=0.5`} className="w-full h-full object-cover pointer-events-none" muted playsInline preload="metadata" />
                 <span className="absolute left-1.5 bottom-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-bold">
                   <Film className="w-3 h-3" /> Video
                 </span>
               </>
             )}
+            </button>
             {m.id === coverId && (
               <span className="absolute left-1.5 top-1.5 px-1.5 py-0.5 rounded-md bg-[#E8B94A] text-[#1C2C24] text-[10px] font-bold">Cover</span>
             )}
@@ -253,6 +281,8 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
         Photos are resized on your phone before upload and their location data is removed. Videos: MP4 works on every phone, up to {MAX_VIDEO_MB} MB; keep them under a minute.
       </p>
 
+      {viewer !== null && <PhotoViewer items={viewerItems} start={viewer} title={title} onClose={() => setViewer(null)} />}
+
       {errors.length > 0 && (
         <ul role="alert" className="space-y-1 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-300">
           {errors.map((e) => (
@@ -264,5 +294,39 @@ export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ lis
         </ul>
       )}
     </section>
+  );
+};
+
+/** Photos and videos of one tour package. */
+export const ListingMediaManager: React.FC<{ listing: ListingPackage }> = ({ listing }) => {
+  const { replaceListing } = useApp();
+  return (
+    <MediaManager
+      endpoint={`/api/listings/${listing.id}`}
+      media={listing.media || []}
+      resultKey="listing"
+      onUpdated={replaceListing}
+      maxPhotos={12}
+      maxVideos={3}
+      title="Photos & videos"
+      hint="Travelers book what they can see. Add your vehicles, camps and real trips."
+    />
+  );
+};
+
+/** Business photos and videos shown at the top of the operator's public page. */
+export const BusinessMediaManager: React.FC<{ provider: Provider }> = ({ provider }) => {
+  const { replaceProvider } = useApp();
+  return (
+    <MediaManager
+      endpoint={`/api/providers/${provider.id}`}
+      media={provider.media || []}
+      resultKey="provider"
+      onUpdated={replaceProvider}
+      maxPhotos={20}
+      maxVideos={3}
+      title="Business photos & videos"
+      hint="Shown at the top of your public page: your team, vehicles, camp or office."
+    />
   );
 };

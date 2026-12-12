@@ -203,6 +203,8 @@ interface AppContextType {
   saveListing: (listingData: Omit<ListingPackage, 'id'> & { id?: number }) => Promise<ListingPackage | null>;
   /** Put an updated package (for example after a photo upload) into the local list. */
   replaceListing: (listing: ListingPackage) => void;
+  /** Puts a provider record returned by the server into state (e.g. after a media upload). */
+  replaceProvider: (provider: Provider) => void;
   deleteListing: (listingId: number) => void;
   addReviewResponse: (reviewId: number, response: string) => void;
   addReview: (review: Omit<Review, 'id' | 'date'>) => Promise<{ ok: boolean; error?: string }>;
@@ -1212,6 +1214,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  const replaceProvider = useCallback((saved: Provider) => {
+    setProviders((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+  }, []);
+
   const saveListing = async (
     listingData: Omit<ListingPackage, 'id'> & { id?: number }
   ): Promise<ListingPackage | null> => {
@@ -1467,6 +1473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         processPaymentConfirmation,
         saveListing,
         replaceListing,
+        replaceProvider,
         deleteListing,
         addReviewResponse,
         addReview,

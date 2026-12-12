@@ -154,6 +154,31 @@ function sanitizeProviderForViewer(provider: any, permittedIds: Set<number> | 'a
   };
 }
 
+/**
+ * Public catalog with hidden operators removed. An admin can hide an operator (spam, test
+ * accounts, a licence problem): they disappear from the public site with their packages and
+ * reviews, but their data stays. Admins, the owner and travelers with a booking still see them.
+ */
+function buildVisibleCatalog(
+  providerRows: any[],
+  listingRows: any[],
+  reviewRows: any[],
+  permittedIds: Set<number> | 'all'
+) {
+  const hiddenIds = new Set<number>();
+  for (const r of providerRows) {
+    const pid = Number(r.data?.id);
+    if (r.data?.hidden === true && permittedIds !== 'all' && !permittedIds.has(pid)) hiddenIds.add(pid);
+  }
+  return {
+    providers: providerRows
+      .filter((r) => !hiddenIds.has(Number(r.data?.id)))
+      .map((r) => sanitizeProviderForViewer(r.data, permittedIds)),
+    listings: listingRows.map((r) => r.data).filter((l) => !hiddenIds.has(Number(l?.providerId))),
+    reviews: reviewRows.map((r) => r.data).filter((rv) => !hiddenIds.has(Number(rv?.providerId)))
+  };
+}
+
 // --- AUTHENTICATION ROUTES ---
 
 // Register Tourist or Provider (never Admin)
@@ -578,6 +603,8 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
       return;
     }
 
+    // Business-profile photos can show people; their files are removed once the account is gone.
+    let profileMediaToRemove: any = null;
     // One transaction: either all personal data is removed or nothing changes.
     await db.transaction(async (tx) => {
       await tx.query('DELETE FROM app_sessions WHERE user_id = $1', [authUser.id]);
@@ -594,8 +621,12 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
               phone: '',
               email: '',
               about: 'This operator account has been closed.',
-              showContactAfterBooking: true
+              showContactAfterBooking: true,
+              media: [],
+              // Off the public site; travelers with a booking still see it in their trips.
+              hidden: true
             };
+            profileMediaToRemove = pRes.rows[0].data;
             await tx.query(
               'UPDATE providers SET name = $1, owner_user_id = NULL, verified = FALSE, data = $2 WHERE id = $3',
               ['Closed Operator', JSON.stringify(cleaned), pid]
@@ -653,6 +684,7 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
 
       await tx.query('DELETE FROM users WHERE id = $1', [authUser.id]);
     });
+    if (profileMediaToRemove) removeListingMediaFiles(profileMediaToRemove);
 
     res.json({ success: true, message: 'Account deleted and personal data removed' });
   } catch (err: any) {
@@ -694,11 +726,7 @@ apiRouter.get('/catalog', async (req: Request, res: Response) => {
       getViewerPermittedProviderIds(req)
     ]);
 
-    res.json({
-      providers: providersRes.rows.map((r) => sanitizeProviderForViewer(r.data, permittedIds)),
-      listings: listingsRes.rows.map((r) => r.data),
-      reviews: reviewsRes.rows.map((r) => r.data)
-    });
+    res.json(buildVisibleCatalog(providersRes.rows, listingsRes.rows, reviewsRes.rows, permittedIds));
   } catch (err: any) {
     console.error('Error fetching catalog:', err?.message || 'unknown error');
     res.status(500).json({ error: 'Failed to fetch catalog' });
@@ -716,11 +744,7 @@ apiRouter.get('/state', async (req: Request, res: Response) => {
       getViewerPermittedProviderIds(req)
     ]);
 
-    res.json({
-      providers: providersRes.rows.map((r) => sanitizeProviderForViewer(r.data, permittedIds)),
-      listings: listingsRes.rows.map((r) => r.data),
-      reviews: reviewsRes.rows.map((r) => r.data)
-    });
+    res.json(buildVisibleCatalog(providersRes.rows, listingsRes.rows, reviewsRes.rows, permittedIds));
   } catch (err: any) {
     console.error('Error fetching state:', err?.message || 'unknown error');
     res.status(500).json({ error: 'Failed to fetch catalog state' });
@@ -897,7 +921,7 @@ apiRouter.get('/providers', async (req: Request, res: Response) => {
       db.query<any>('SELECT data FROM providers ORDER BY id ASC'),
       getViewerPermittedProviderIds(req)
     ]);
-    res.json({ providers: result.rows.map((r) => sanitizeProviderForViewer(r.data, permittedIds)) });
+    res.json({ providers: buildVisibleCatalog(result.rows, [], [], permittedIds).providers });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to fetch providers' });
   }
@@ -915,7 +939,7 @@ apiRouter.get('/providers/:id', async (req: Request, res: Response) => {
       db.query<any>('SELECT data FROM providers WHERE id = $1', [id]),
       getViewerPermittedProviderIds(req)
     ]);
-    if (!result.rows.length) {
+    if (!result.rows.length || buildVisibleCatalog(result.rows, [], [], permittedIds).providers.length === 0) {
       res.status(404).json({ error: 'Provider not found' });
       return;
     }
@@ -1255,6 +1279,38 @@ apiRouter.put(
   }
 );
 
+// Admin-only: hide an operator from the public site (or show it again). Nothing is deleted.
+apiRouter.put(
+  '/admin/providers/:id/hidden',
+  requireAuth,
+  requireRole('admin'),
+  async (req: Request, res: Response) => {
+    try {
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        res.status(400).json({ error: 'Invalid provider ID' });
+        return;
+      }
+      const { hidden } = req.body ?? {};
+      if (typeof hidden !== 'boolean') {
+        res.status(400).json({ error: 'hidden must be true or false' });
+        return;
+      }
+      const db = await getDb();
+      const provRes = await db.query<any>('SELECT data FROM providers WHERE id = $1', [id]);
+      if (!provRes.rows.length) {
+        res.status(404).json({ error: 'Provider not found' });
+        return;
+      }
+      const updated = { ...provRes.rows[0].data, hidden };
+      await db.query('UPDATE providers SET data = $1 WHERE id = $2', [JSON.stringify(updated), id]);
+      res.json({ success: true, provider: updated });
+    } catch {
+      res.status(500).json({ error: 'Failed to update operator' });
+    }
+  }
+);
+
 // Admin-only verification endpoint
 apiRouter.put(
   '/admin/providers/:id/verify',
@@ -1356,8 +1412,10 @@ apiRouter.delete(
         return;
       }
 
+      const mediaRes = await db.query<any>('SELECT data FROM providers WHERE id = $1', [id]);
       await db.query('DELETE FROM provider_payout_settings WHERE provider_id = $1', [id]);
       await db.query('DELETE FROM providers WHERE id = $1', [id]);
+      if (mediaRes.rows.length) removeListingMediaFiles(mediaRes.rows[0].data);
       res.json({ success: true });
     } catch (err: any) {
       res.status(500).json({ error: 'Failed to delete provider' });
@@ -1367,11 +1425,15 @@ apiRouter.delete(
 
 // --- LISTING ENTITY REST ENDPOINTS ---
 
-apiRouter.get('/listings', async (_req: Request, res: Response) => {
+apiRouter.get('/listings', async (req: Request, res: Response) => {
   try {
     const db = await getDb();
-    const result = await db.query<any>('SELECT data FROM listings ORDER BY id ASC');
-    res.json({ listings: result.rows.map((r) => r.data) });
+    const [providersRes, result, permittedIds] = await Promise.all([
+      db.query<any>('SELECT data FROM providers ORDER BY id ASC'),
+      db.query<any>('SELECT data FROM listings ORDER BY id ASC'),
+      getViewerPermittedProviderIds(req)
+    ]);
+    res.json({ listings: buildVisibleCatalog(providersRes.rows, result.rows, [], permittedIds).listings });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to fetch listings' });
   }
@@ -1675,10 +1737,10 @@ apiRouter.post(
       }
       const listingRow = listingRes.rows[0];
 
-      const provRes = await db.query<any>('SELECT id, name FROM providers WHERE id = $1', [
+      const provRes = await db.query<any>("SELECT id, name, data->>'hidden' AS hidden FROM providers WHERE id = $1", [
         listingRow.provider_id
       ]);
-      if (!provRes.rows.length) {
+      if (!provRes.rows.length || provRes.rows[0].hidden === 'true') {
         res.status(404).json({ error: 'Provider not found' });
         return;
       }
