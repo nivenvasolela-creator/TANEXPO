@@ -56,31 +56,67 @@ export const SearchSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [recent, setRecent] = useState<string[]>(readRecent);
-  const [keyboardInset, setKeyboardInset] = useState(0);
+  // The sheet lives inside the VISIBLE part of the screen (above the keyboard). Modern Android Chrome
+  // and iOS Safari overlay the keyboard without shrinking the page, so sizing to the full screen and
+  // pushing up by the keyboard height pushed the top of the sheet off-screen and froze the list.
+  const [vp, setVp] = useState<{ top: number; height: number } | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const dragRef = useRef<{ startY: number; startT: number } | null>(null);
 
-  // Keep the field above the on-screen keyboard (Android Chrome and iOS overlay it).
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => setKeyboardInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+    const update = () =>
+      setVp(vv ? { top: vv.offsetTop, height: vv.height } : { top: 0, height: window.innerHeight });
     update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
     return () => {
-      vv.removeEventListener('resize', update);
-      vv.removeEventListener('scroll', update);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
     };
   }, []);
 
   useEffect(() => {
-    const id = window.setTimeout(() => inputRef.current?.focus(), 280);
-    const prev = document.body.style.overflow;
+    // Focus after the slide-up finishes, so the keyboard and the animation do not fight.
+    const id = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 340);
+    const prevBody = document.body.style.overflow;
+    const prevHtml = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
     return () => {
       window.clearTimeout(id);
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevHtml;
     };
   }, []);
+
+  // Like Spotlight: starting to scroll the results puts the keyboard away so you can see them.
+  const dismissKeyboard = () => {
+    if (document.activeElement === inputRef.current) inputRef.current?.blur();
+  };
+
+  // Pull the grabber down to close (Apple sheet behaviour).
+  const onGrabStart = (e: React.PointerEvent) => {
+    dragRef.current = { startY: e.clientY, startT: Date.now() };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+  const onGrabMove = (e: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    setDragY(Math.max(0, e.clientY - dragRef.current.startY));
+  };
+  const onGrabEnd = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    const velocity = dragY / Math.max(1, Date.now() - d.startT);
+    if (dragY > 120 || (velocity > 0.5 && dragY > 30)) onClose();
+    else setDragY(0);
+  };
+
+  const isPhone = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches;
+  const sheetHeight = vp ? (isPhone ? Math.max(260, Math.min(vp.height - 12, vp.height * 0.94)) : Math.min(vp.height * 0.8, 720)) : undefined;
 
   const query = norm(q.trim());
   const results = useMemo(() => {
@@ -115,7 +151,11 @@ export const SearchSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     'w-full min-h-[56px] flex items-center gap-3 p-2 rounded-2xl text-left bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] hover:border-[#D97843] cursor-pointer';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center animate-fade-in" onClick={onClose}>
+    <div
+      className="fixed inset-x-0 z-50 bg-black/45 flex items-end sm:items-center justify-center animate-fade-in"
+      style={vp ? { top: vp.top, height: vp.height } : { top: 0, bottom: 0 }}
+      onClick={onClose}
+    >
       <div
         ref={dialogRef}
         role="dialog"
@@ -123,15 +163,31 @@ export const SearchSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         aria-label={sw ? 'Tafuta' : 'Search'}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="sheet-up relative w-full sm:max-w-xl h-[88dvh] sm:h-[80dvh] flex flex-col bg-[#FAF7F2] dark:bg-[#0D1511] rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-[#E8DFC9] dark:border-[#23352A] overflow-hidden focus:outline-hidden"
-        style={{ marginBottom: keyboardInset }}
+        className="sheet-up relative w-full sm:max-w-xl flex flex-col bg-[#FAF7F2] dark:bg-[#0D1511] rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-[#E8DFC9] dark:border-[#23352A] overflow-hidden focus:outline-hidden"
+        style={{
+          height: sheetHeight ?? '88dvh',
+          transform: dragY ? `translate3d(0, ${dragY}px, 0)` : undefined,
+          transition: dragRef.current ? 'none' : 'transform 260ms cubic-bezier(0.2, 0.9, 0.2, 1)'
+        }}
       >
-        <div className="pt-2.5 pb-1 flex justify-center" aria-hidden="true">
+        <div
+          className="pt-2.5 pb-2 flex justify-center touch-none cursor-grab"
+          aria-hidden="true"
+          onPointerDown={onGrabStart}
+          onPointerMove={onGrabMove}
+          onPointerUp={onGrabEnd}
+          onPointerCancel={onGrabEnd}
+        >
           <span className="w-10 h-1.5 rounded-full bg-[#D9CEBF] dark:bg-[#2A3E31]" />
         </div>
 
         {/* Results scroll above the field */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 [-webkit-overflow-scrolling:touch] touch-pan-y"
+          data-no-swipe
+          onTouchMove={dismissKeyboard}
+          onWheel={dismissKeyboard}
+        >
           {!results && (
             <>
               {recent.length > 0 && (
@@ -326,6 +382,7 @@ export const SearchSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               <Search className="w-5 h-5 text-[#6B7A72] shrink-0" />
               <input
                 ref={inputRef}
+                data-focus-ring="parent"
                 type="search"
                 enterKeyHint="search"
                 value={q}

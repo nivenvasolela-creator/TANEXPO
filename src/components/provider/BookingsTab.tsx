@@ -102,10 +102,16 @@ export const BookingsTab: React.FC = () => {
                   >
                     ● {b.status}
                   </span>
-                  {b.paymentMethod && (
-                    <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] bg-[#FAF7F2] dark:bg-[#101914] px-2 py-0.5 rounded border border-[#E8DFC9] dark:border-[#23352A]">
-                      Paid via {b.paymentMethod}
+                  {b.paymentStatus === 'awaiting_payment' ? (
+                    <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                      Awaiting payment
                     </span>
+                  ) : (
+                    b.paymentMethod && (
+                      <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] bg-[#FAF7F2] dark:bg-[#101914] px-2 py-0.5 rounded border border-[#E8DFC9] dark:border-[#23352A]">
+                        {`Paid via ${b.paymentMethod}`}
+                      </span>
+                    )
                   )}
                 </div>
 
@@ -177,7 +183,7 @@ export const BookingsTab: React.FC = () => {
               {/* Financial Breakdown & Actions */}
               <div className="w-full md:w-auto bg-[#FAF7F2] dark:bg-[#101914] p-4 rounded-xl border border-[#E8DFC9] dark:border-[#23352A] flex flex-row md:flex-col justify-between items-center md:items-end gap-3 shrink-0">
                 <div className="text-left md:text-right">
-                  <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] block">Net Operator Payout (85%)</span>
+                  <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] block">You receive</span>
                   <span className="font-bold text-sm text-emerald-800 dark:text-emerald-400">
                     {formatPrice(b.netPayoutTZS, false)}
                   </span>

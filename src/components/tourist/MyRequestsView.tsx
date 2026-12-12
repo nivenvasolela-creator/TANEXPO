@@ -238,16 +238,38 @@ export const MyRequestsView: React.FC = () => {
                   )}
 
                   {/* Confirmed Booking details if Booked */}
-                  {lead.status === 'Booked' && confirmedBooking && (
+                  {lead.status === 'Booked' && confirmedBooking && confirmedBooking.paymentStatus === 'awaiting_payment' && (
+                    <div className="bg-amber-50 dark:bg-amber-950/30 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <span className="font-bold text-xs text-[#284435] dark:text-[#EDF3EF] block">
+                          {`Booked: waiting for payment (Ref: ${confirmedBooking.referenceCode})`}
+                        </span>
+                        <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
+                          Pay with mobile money to confirm your trip.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCheckoutLead(lead)}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D97843] hover:bg-[#C2672F] text-white text-xs font-bold cursor-pointer"
+                      >
+                        Pay now
+                      </button>
+                    </div>
+                  )}
+
+                  {lead.status === 'Booked' && confirmedBooking && confirmedBooking.paymentStatus !== 'awaiting_payment' && (
                     <div className="bg-[#EAF3EC] dark:bg-emerald-950/40 p-4 rounded-2xl border border-[#CDE3D4] dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                         <div>
                           <span className="font-bold text-xs text-[#284435] dark:text-[#EDF3EF] block">
-                            Trip Confirmed & Secured via Licensed Partner (Ref: {confirmedBooking.referenceCode})
+                            {`Trip booked (Ref: ${confirmedBooking.referenceCode})`}
                           </span>
                           <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-                            Paid via {confirmedBooking.paymentMethod || 'Mobile Money'}. TALA licensed transport allocated.
+                            {confirmedBooking.paymentStatus === 'paid'
+                              ? `Paid via ${confirmedBooking.paymentMethod || 'mobile money'}.`
+                              : 'Payment recorded (demo).'}
                           </span>
                         </div>
                       </div>

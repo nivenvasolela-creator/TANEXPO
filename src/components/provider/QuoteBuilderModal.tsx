@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { estimateTripTZS } from '../../utils/pricing';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { QuoteExtraItem } from '../../types';
 import { 
@@ -8,7 +9,6 @@ import {
   Plus, 
   Trash2
 } from 'lucide-react';
-import { COMMISSION_RATE } from '../../data/initialData';
 
 export const QuoteBuilderModal: React.FC = () => {
   const { 
@@ -16,36 +16,41 @@ export const QuoteBuilderModal: React.FC = () => {
     setQuoteBuilderLead, 
     sendQuote, 
     listings,
-    formatPrice
+    formatPrice,
+    commissionRate
   } = useApp();
 
-  const [basePrice, setBasePrice] = useState<number>(1500000);
-  const [extras, setExtras] = useState<QuoteExtraItem[]>([
-    { id: '1', title: 'Airport transfer from Kilimanjaro Int. Airport (JRO)', amount: 150000 }
-  ]);
+  const [basePrice, setBasePrice] = useState<number>(0);
+  const [extras, setExtras] = useState<QuoteExtraItem[]>([]);
   const [newExtraTitle, setNewExtraTitle] = useState('');
   const [newExtraAmount, setNewExtraAmount] = useState<string>('');
-  const [discount, setDiscount] = useState<number>(50000);
+  const [discount, setDiscount] = useState<number>(0);
   const [validDays, setValidDays] = useState<number>(10);
   const [note, setNote] = useState<string>('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
 
+  // Start from the real numbers: the previous quote when revising, otherwise the package price
+  // for this group (respecting per person / couple / vehicle / group). No invented extras or discounts.
   useEffect(() => {
-    if (quoteBuilderLead) {
-      const matchedListing = listings.find((l) => l.id === quoteBuilderLead.listingId);
-      const calculatedBasePrice = matchedListing 
-        ? matchedListing.priceTZS * (quoteBuilderLead.groupSize || 1)
-        : 1500000;
-
-      setBasePrice(calculatedBasePrice);
-      setNote(
-        `Habari ${quoteBuilderLead.touristName.split(' ')[0]}! We have verified availability for ${quoteBuilderLead.groupSize} guests on ${quoteBuilderLead.date}. Our private 4x4 Land Cruiser with pop-up roof and certified guide is reserved.`
+    if (!quoteBuilderLead) return;
+    const prev = quoteBuilderLead.quote;
+    if (prev) {
+      setBasePrice(prev.basePrice);
+      setExtras(prev.extras || []);
+      setDiscount(prev.discount || 0);
+      setNote(prev.note || '');
+    } else {
+      const listing = listings.find((l) => l.id === quoteBuilderLead.listingId);
+      setBasePrice(
+        listing ? estimateTripTZS(Number(listing.priceTZS) || 0, String(listing.unit || ''), quoteBuilderLead.groupSize || 1) : 0
       );
-      setExtras([
-        { id: '1', title: 'Airport transfer from Kilimanjaro Int. Airport (JRO)', amount: 150000 }
-      ]);
-      setDiscount(50000);
-      setValidDays(10);
+      setExtras([]);
+      setDiscount(0);
+      setNote(`Habari ${quoteBuilderLead.touristName.split(' ')[0]}! Here is our price for ${quoteBuilderLead.groupSize} ${quoteBuilderLead.groupSize === 1 ? 'guest' : 'guests'} on ${quoteBuilderLead.date}.`);
     }
+    setValidDays(10);
+    setSendError('');
   }, [quoteBuilderLead, listings]);
 
   const dialogRef = useModalAccessibility(Boolean(quoteBuilderLead), () => setQuoteBuilderLead(null));
@@ -54,7 +59,7 @@ export const QuoteBuilderModal: React.FC = () => {
 
   const extrasTotal = extras.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   const grandTotal = Math.max(0, basePrice + extrasTotal - (Number(discount) || 0));
-  const estimatedCommission = Math.round(grandTotal * COMMISSION_RATE);
+  const estimatedCommission = Math.round(grandTotal * commissionRate);
   const netOperatorPayout = grandTotal - estimatedCommission;
 
   const handleAddExtra = () => {
@@ -72,12 +77,15 @@ export const QuoteBuilderModal: React.FC = () => {
     setExtras(prev => prev.filter(e => e.id !== id));
   };
 
-  const handleSendQuote = (e: React.FormEvent) => {
+  const handleSendQuote = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
+    setSendError('');
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + validDays);
 
-    sendQuote(quoteBuilderLead.id, {
+    setSending(true);
+    const result = await sendQuote(quoteBuilderLead.id, {
       basePrice,
       extras,
       discount,
@@ -86,7 +94,11 @@ export const QuoteBuilderModal: React.FC = () => {
       note,
       sentAt: new Date().toISOString()
     });
-
+    setSending(false);
+    if (!result.ok) {
+      setSendError(result.error || 'Could not send the quote.');
+      return;
+    }
     setQuoteBuilderLead(null);
   };
 
@@ -298,23 +310,27 @@ export const QuoteBuilderModal: React.FC = () => {
             </div>
 
             <div className="pt-2 border-t border-[#E8DFC9] dark:border-[#2A3E31] text-[11px] text-[#6B7A72] dark:text-[#8DA195] flex items-center justify-between">
-              <span>TANEXPO 15% Platform Commission:</span>
+              <span>{`TANEXPO fee (${Math.round(commissionRate * 1000) / 10}%):`}</span>
               <span>{formatPrice(estimatedCommission, false)}</span>
             </div>
             <div className="flex items-center justify-between text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-              <span>Your Projected Net Settlement (85%):</span>
+              <span>You receive:</span>
               <span>{formatPrice(netOperatorPayout, false)}</span>
             </div>
           </div>
 
           {/* Submit */}
-          <div className="pt-2">
+          <div className="pt-2 space-y-2">
+            {sendError && (
+              <p role="alert" className="text-[13px] font-semibold text-red-700 dark:text-red-400">{sendError}</p>
+            )}
             <button
               type="submit"
-              className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-[#D97843] hover:bg-[#C26735] text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+              disabled={sending || grandTotal <= 0}
+              className="w-full min-h-[52px] py-3 px-4 rounded-2xl bg-[#D97843] hover:bg-[#C26735] text-white text-[15px] font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <Send className="w-4 h-4" />
-              <span>Send Official Quote to {quoteBuilderLead.touristName}</span>
+              <span>{sending ? 'Sending...' : <>Send quote to <span data-no-translate>{quoteBuilderLead.touristName}</span></>}</span>
             </button>
           </div>
         </form>

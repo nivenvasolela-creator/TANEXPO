@@ -1,3 +1,4 @@
+import { retryPayouts } from './payments/service.js';
 import { getDb } from './db.js';
 import { getDarDateStr, getDarHour, getDarWeekday, isDarQuietHours } from './config.js';
 import {
@@ -198,6 +199,8 @@ export function startScheduler(): void {
     if (running) return;
     running = true;
     try {
+      const payoutsSent = await retryPayouts().catch(() => 0);
+      if (payoutsSent) console.log(JSON.stringify({ timestamp: new Date().toISOString(), event: 'payout_retry', sent: payoutsSent }));
       const summary = await runScheduledJobs();
       const sent =
         summary.deferredAlerts +

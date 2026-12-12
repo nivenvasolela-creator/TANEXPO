@@ -1,7 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { ShieldCheck, ChevronRight, Plus, Star, CheckCircle2 } from 'lucide-react';
-import { COMMISSION_RATE } from '../../data/initialData';
 
 /**
  * Operator home. One job first: who needs a reply. Then four numbers and top packages.
@@ -30,7 +29,8 @@ export const OverviewTab: React.FC = () => {
   }
 
   const pLeads = leads.filter((l) => l.providerId === activeProviderId);
-  const pBookings = bookings.filter((b) => b.providerId === activeProviderId);
+  // Cancelled trips earn nothing; money comes from the amounts the server stored on each booking.
+  const pBookings = bookings.filter((b) => b.providerId === activeProviderId && b.status !== 'Cancelled');
   const pReviews = reviews.filter((r) => r.providerId === activeProviderId);
 
   const openLeads = pLeads.filter((l) => l.status !== 'Booked' && l.status !== 'Lost');
@@ -42,7 +42,7 @@ export const OverviewTab: React.FC = () => {
   });
 
   const grossRevenue = pBookings.reduce((sum, b) => sum + b.amountTZS, 0);
-  const netEarnings = grossRevenue - Math.round(grossRevenue * COMMISSION_RATE);
+  const netEarnings = pBookings.reduce((sum, b) => sum + (b.netPayoutTZS || 0), 0);
 
   const avgRating = pReviews.length > 0
     ? (pReviews.reduce((sum, r) => sum + r.rating, 0) / pReviews.length).toFixed(1)

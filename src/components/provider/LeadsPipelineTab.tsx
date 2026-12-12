@@ -51,6 +51,20 @@ export const LeadsPipelineTab: React.FC = () => {
   const [stage, setStage] = useState<StageKey>('open');
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpenId, setMoreOpenId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<{ id: number; text: string } | null>(null);
+
+  const runStatus = async (leadId: number, status: LeadStatus) => {
+    setMoreOpenId(null);
+    setActionError(null);
+    const r = await updateLeadStatus(leadId, status);
+    if (!r.ok) setActionError({ id: leadId, text: r.error || 'Could not update this lead.' });
+  };
+  const runBooked = async (leadId: number) => {
+    setMoreOpenId(null);
+    setActionError(null);
+    const booking = await markLeadBookedDirect(leadId);
+    if (!booking) setActionError({ id: leadId, text: 'Could not create the booking. Check the quote has not expired, then try again.' });
+  };
 
   const pLeads = leads.filter((l) => l.providerId === activeProviderId);
 
@@ -256,12 +270,16 @@ export const LeadsPipelineTab: React.FC = () => {
                   )}
                 </div>
 
+                {actionError?.id === lead.id && (
+                  <p role="alert" className="text-[13px] font-semibold text-red-700 dark:text-red-400">{actionError.text}</p>
+                )}
+
                 {isOpen && isMoreOpen && (
                   <div className="grid grid-cols-1 gap-1.5 pt-1">
                     {lead.status === 'New' && (
                       <button
                         type="button"
-                        onClick={() => { updateLeadStatus(lead.id, 'Contacted'); setMoreOpenId(null); }}
+                        onClick={() => runStatus(lead.id, 'Contacted')}
                         className="min-h-[44px] px-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] text-[14px] font-semibold text-[#284435] dark:text-[#EDF3EF] flex items-center gap-2 cursor-pointer"
                       >
                         <ArrowRight className="w-4 h-4" />
@@ -279,7 +297,7 @@ export const LeadsPipelineTab: React.FC = () => {
                     )}
                     <button
                       type="button"
-                      onClick={() => { markLeadBookedDirect(lead.id); setMoreOpenId(null); }}
+                      onClick={() => runBooked(lead.id)}
                       className="min-h-[44px] px-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-[14px] font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2 cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
@@ -287,7 +305,7 @@ export const LeadsPipelineTab: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { updateLeadStatus(lead.id, 'Lost'); setMoreOpenId(null); }}
+                      onClick={() => runStatus(lead.id, 'Lost')}
                       className="min-h-[44px] px-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] text-[14px] font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 cursor-pointer"
                     >
                       <X className="w-4 h-4" />

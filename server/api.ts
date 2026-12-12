@@ -23,6 +23,7 @@ import {
 } from './auth.js';
 import {
   getPaymentsMode,
+  getPaymentGateway,
   isSeedDemoCatalogEnabled,
   isWhatsAppEnabled,
   getDarTodayStr,
@@ -40,6 +41,9 @@ import {
   initialReviews,
   initialTransactions
 } from '../src/data/initialData.js';
+import { estimateTripTZS } from '../src/utils/pricing.js';
+import { paymentsRouter } from './payments/routes.js';
+import { releaseWaitingPayouts } from './payments/service.js';
 
 export const apiRouter = express.Router();
 
@@ -49,7 +53,9 @@ const VALID_BOOKING_STATUSES = new Set(['Upcoming', 'Completed', 'Cancelled']);
 const VALID_PAYMENT_RAILS = new Set([
   'M-Pesa',
   'Tigo Pesa',
+  'Mixx by Yas',
   'Airtel Money',
+  'HaloPesa',
   'CRDB Bank',
   'NMB Bank'
 ]);
@@ -595,6 +601,7 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
               ['Closed Operator', JSON.stringify(cleaned), pid]
             );
           }
+          await tx.query('DELETE FROM provider_payout_settings WHERE provider_id = $1', [pid]);
           const lRes = await tx.query<any>('SELECT id, data FROM listings WHERE provider_id = $1', [pid]);
           for (const row of lRes.rows) {
             const inactiveListing = { ...row.data, active: false };
@@ -661,7 +668,9 @@ apiRouter.get('/config', (_req: Request, res: Response) => {
     paymentsMode: getPaymentsMode(),
     seedDemoCatalog: isSeedDemoCatalogEnabled(),
     whatsappEnabled: isWhatsAppEnabled(),
-    geoapifyKey: getGeoapifyKey()
+    geoapifyKey: getGeoapifyKey(),
+    commissionRate: getCommissionRate(),
+    paymentGateway: getPaymentGateway()
   });
 });
 
@@ -1141,6 +1150,111 @@ apiRouter.post(
   handleUpdateProvider
 );
 
+// ---- Operator payout account (where TANEXPO sends the operator's money) ----
+// Private: only the owner or an admin can read or change it; it is never part of the public provider data.
+const PAYOUT_MOBILE_RAILS = new Set(['M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa']);
+const PAYOUT_BANK_RAILS = new Set(['CRDB Bank', 'NMB Bank', 'NBC Bank', 'Other bank']);
+
+async function loadOwnedProvider(req: Request, res: Response): Promise<number | null> {
+  const id = parsePositiveInt(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'Invalid provider ID' });
+    return null;
+  }
+  const authUser = req.authUser!;
+  const db = await getDb();
+  const r = await db.query<any>('SELECT owner_user_id FROM providers WHERE id = $1', [id]);
+  if (!r.rows.length) {
+    res.status(404).json({ error: 'Provider not found' });
+    return null;
+  }
+  const isOwner =
+    r.rows[0].owner_user_id === authUser.id || (!r.rows[0].owner_user_id && getUserProviderId(authUser) === id);
+  if (authUser.role !== 'admin' && !isOwner) {
+    res.status(403).json({ error: 'Forbidden: you can only manage your own payout account' });
+    return null;
+  }
+  return id;
+}
+
+apiRouter.get('/providers/:id/payout-settings', requireAuth, requireRole('provider', 'admin'), async (req: Request, res: Response) => {
+  try {
+    const id = await loadOwnedProvider(req, res);
+    if (!id) return;
+    const db = await getDb();
+    const r = await db.query<any>(
+      'SELECT rail, account, account_name, updated_at FROM provider_payout_settings WHERE provider_id = $1',
+      [id]
+    );
+    const row = r.rows[0];
+    res.json({
+      payout: row ? { rail: row.rail, account: row.account, accountName: row.account_name, updatedAt: row.updated_at } : null
+    });
+  } catch {
+    res.status(500).json({ error: 'Failed to load payout account' });
+  }
+});
+
+apiRouter.put(
+  '/providers/:id/payout-settings',
+  requireAuth,
+  requireRole('provider', 'admin'),
+  passwordCheckLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      const id = await loadOwnedProvider(req, res);
+      if (!id) return;
+      const body = req.body ?? {};
+      const rail = String(body.rail || '');
+      const isMobile = PAYOUT_MOBILE_RAILS.has(rail);
+      if (!isMobile && !PAYOUT_BANK_RAILS.has(rail)) {
+        res.status(400).json({ error: 'Choose a mobile money network or bank' });
+        return;
+      }
+      if (!isNonEmptyString(body.accountName, 120)) {
+        res.status(400).json({ error: 'Account holder name is required' });
+        return;
+      }
+      let account: string | null;
+      if (isMobile) {
+        account = normalizePhone(body.account);
+        if (!account || !account.startsWith('+255')) {
+          res.status(400).json({ error: 'Enter a Tanzanian mobile money number, e.g. 0754 123 456' });
+          return;
+        }
+      } else {
+        const digits = String(body.account || '').replace(/[\s-]/g, '');
+        if (!/^\d{8,20}$/.test(digits)) {
+          res.status(400).json({ error: 'Enter a bank account number (8 to 20 digits)' });
+          return;
+        }
+        account = digits;
+      }
+      // Changing where money goes needs the account password, so a stolen session alone cannot redirect payouts.
+      const authUser = req.authUser!;
+      const db = await getDb();
+      const u = await db.query<any>('SELECT password_hash FROM users WHERE id = $1', [authUser.id]);
+      if (!u.rows.length || typeof body.password !== 'string' || !(await verifyPassword(body.password, u.rows[0].password_hash)).valid) {
+        res.status(403).json({ error: 'Password is incorrect' });
+        return;
+      }
+      const now = new Date().toISOString();
+      await db.query(
+        `INSERT INTO provider_payout_settings (provider_id, rail, account, account_name, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (provider_id) DO UPDATE SET rail = EXCLUDED.rail, account = EXCLUDED.account,
+           account_name = EXCLUDED.account_name, updated_at = EXCLUDED.updated_at`,
+        [id, rail, account, body.accountName.trim(), now]
+      );
+      // Shares that were waiting for this account are sent now.
+      void releaseWaitingPayouts(id).catch(() => undefined);
+      res.json({ success: true, payout: { rail, account, accountName: body.accountName.trim(), updatedAt: now } });
+    } catch {
+      res.status(500).json({ error: 'Failed to save payout account' });
+    }
+  }
+);
+
 // Admin-only verification endpoint
 apiRouter.put(
   '/admin/providers/:id/verify',
@@ -1242,6 +1356,7 @@ apiRouter.delete(
         return;
       }
 
+      await db.query('DELETE FROM provider_payout_settings WHERE provider_id = $1', [id]);
       await db.query('DELETE FROM providers WHERE id = $1', [id]);
       res.json({ success: true });
     } catch (err: any) {
@@ -1715,13 +1830,14 @@ apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, re
         const q = body.quote;
         const basePrice = Number(q.basePrice);
         const discount = Number(q.discount || 0);
-        if (!Number.isFinite(basePrice) || basePrice <= 0 || !Number.isFinite(discount) || discount < 0) {
+        const MAX_TZS = 10_000_000_000; // 10 billion TZS: far above any real trip, blocks typos and overflow
+        if (!Number.isFinite(basePrice) || basePrice <= 0 || basePrice > MAX_TZS || !Number.isFinite(discount) || discount < 0) {
           res.status(400).json({ error: 'Invalid quote pricing' });
           return;
         }
         const extras = Array.isArray(q.extras)
           ? q.extras
-              .filter((ex: any) => ex && isNonEmptyString(ex.title, 120) && Number.isFinite(Number(ex.amount)) && Number(ex.amount) >= 0)
+              .filter((ex: any) => ex && isNonEmptyString(ex.title, 120) && Number.isFinite(Number(ex.amount)) && Number(ex.amount) >= 0 && Number(ex.amount) <= MAX_TZS)
               .slice(0, 20)
               .map((ex: any, idx: number) => ({
                 id: typeof ex.id === 'string' ? ex.id : `ex-${idx}`,
@@ -1730,7 +1846,11 @@ apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, re
               }))
           : [];
         const extrasSum = extras.reduce((s: number, e: any) => s + e.amount, 0);
-        const total = Math.max(0, Math.round(basePrice) + extrasSum - Math.round(discount));
+        if (Math.round(discount) >= Math.round(basePrice) + extrasSum) {
+          res.status(400).json({ error: 'Discount must be smaller than the trip price' });
+          return;
+        }
+        const total = Math.round(basePrice) + extrasSum - Math.round(discount);
         if (!isNonEmptyString(q.validUntil, 40)) {
           res.status(400).json({ error: 'Quote validUntil is required' });
           return;
@@ -1960,7 +2080,10 @@ apiRouter.post(
 
       // Compute pricing, commission, and net payout strictly on the server (ignore client amounts)
       const commissionRate = getCommissionRate();
-      const listingBaseTotal = Math.round(Number(listingRow.data.priceTZS) * groupSize);
+      // Respect the package's pricing unit (per person / couple / vehicle / group).
+      const listingBaseTotal = Math.round(
+        estimateTripTZS(Number(listingRow.data.priceTZS), String(listingRow.data.unit || 'per person'), groupSize)
+      );
       const serverQuoteTotal =
         leadRow?.data?.quote && typeof leadRow.data.quote.total === 'number' && leadRow.data.quote.total > 0
           ? Math.round(leadRow.data.quote.total)
@@ -1991,6 +2114,7 @@ apiRouter.post(
         commissionTZS,
         netPayoutTZS,
         status: 'Upcoming' as const,
+        ...(getPaymentGateway() !== 'none' ? { paymentStatus: 'awaiting_payment' } : {}),
         referenceCode: refCode,
         createdAt: new Date().toISOString().split('T')[0],
         paymentMethod,
@@ -2169,8 +2293,8 @@ apiRouter.get('/transactions', requireAuth, async (req: Request, res: Response) 
 
 apiRouter.post('/transactions', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
-    if (getPaymentsMode() === 'live') {
-      res.status(403).json({ error: 'Client-recorded transactions are disabled in live payments mode' });
+    if (getPaymentsMode() === 'live' || getPaymentGateway() !== 'none') {
+      res.status(403).json({ error: 'Payments go through the payment company: use Pay with mobile money' });
       return;
     }
     const authUser = req.authUser!;
@@ -2542,7 +2666,12 @@ apiRouter.post(
         DELETE FROM bookings;
         DELETE FROM reviews;
         DELETE FROM transactions;
+        DELETE FROM payouts;
+        DELETE FROM ledger_entries;
+        DELETE FROM payment_webhook_events;
+        DELETE FROM payment_intents;
         DELETE FROM listings;
+        DELETE FROM provider_payout_settings;
         DELETE FROM providers;
         DELETE FROM saved_providers;
       `);
@@ -2672,6 +2801,7 @@ apiRouter.post(
 
 apiRouter.use(mediaRouter);
 apiRouter.use('/whatsapp', whatsappRouter);
+apiRouter.use('/payments', paymentsRouter);
 
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found' });

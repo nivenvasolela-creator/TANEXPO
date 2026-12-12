@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import path from 'path';
 import { apiRouter } from './server/api.js';
 import { getDb } from './server/db.js';
-import { getPaymentsMode, getSupabaseStorage } from './server/config.js';
+import { getPaymentsMode, getSupabaseStorage, assertPaymentConfig, getPaymentGateway } from './server/config.js';
 import { bookingIntegrityGuard } from './server/guards.js';
 import { startScheduler } from './server/scheduler.js';
 import { mediaStatic } from './server/media.js';
@@ -124,6 +124,15 @@ async function startServer() {
     }
     next(err);
   });
+
+  // Refuse to start with unsafe payment settings (e.g. live mode on the mock gateway).
+  try {
+    assertPaymentConfig();
+    console.log(`Payments: mode=${getPaymentsMode()} gateway=${getPaymentGateway()}`);
+  } catch (e: any) {
+    console.error('[FATAL] Payment settings:', e?.message || e);
+    process.exit(1);
+  }
 
   // Initialize Postgres DB on boot (fail fast if unavailable)
   try {
