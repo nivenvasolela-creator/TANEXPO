@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PageHeader } from './PageHeader';
+import { BusinessMediaManager } from './ListingMediaManager';
 import { 
   Building2, 
   ShieldCheck, 
@@ -72,6 +73,10 @@ export const ProfileSettingsTab: React.FC = () => {
           </span>
         ) : undefined}
       />
+
+      <div className="bg-white dark:bg-[#152019] p-5 sm:p-8 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs">
+        <BusinessMediaManager provider={currentProvider} />
+      </div>
 
       <form onSubmit={handleSubmit} className="bg-white dark:bg-[#152019] p-6 sm:p-8 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-5 transition-colors">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

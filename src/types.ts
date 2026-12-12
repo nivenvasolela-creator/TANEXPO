@@ -123,6 +123,10 @@ export interface Provider {
   rating: number;
   reviewsCount: number;
   tripsCompleted: number;
+  /** Set by an admin: the operator is taken off the public site (nothing is deleted). */
+  hidden?: boolean;
+  /** Business photos and videos (vehicles, camps, team); the first photo is the cover. */
+  media?: ListingMedia[];
   verified: boolean;
   talaLicense: string;
   languages: string[];

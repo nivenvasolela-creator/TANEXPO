@@ -223,7 +223,7 @@ export const TouristHome: React.FC = () => {
               const minPrice = providerListings.length > 0 ? Math.min(...providerListings.map((l) => l.priceTZS)) : 0;
               const isSaved = savedProviderIds.includes(provider.id);
               const isCompared = comparedProviderIds.includes(provider.id);
-              const cover = providerListings.map((l) => coverPhoto(l.media)).find(Boolean);
+              const cover = coverPhoto(provider.media) || providerListings.map((l) => coverPhoto(l.media)).find(Boolean);
               return (
                 <article
                   key={provider.id}

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
-import { ShieldCheck, ShieldAlert, X, Search } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, X, Search, EyeOff, Eye } from 'lucide-react';
 
 /**
  * Admin-only list of operators with a button to mark each one verified (after checking their
@@ -27,6 +27,35 @@ export const AdminVerifyModal: React.FC<{ onClose: () => void }> = ({ onClose })
             Authorization: `Bearer ${localStorage.getItem('tanexpo_auth_token') || ''}`
           },
           body: JSON.stringify({ verified, verificationStatus: verified ? 'tanexpo_verified' : 'under_review' })
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setError(data.error || 'Could not update this operator');
+          return;
+        }
+        await refreshData();
+      } catch {
+        setError('Network problem. Try again.');
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [refreshData]
+  );
+
+  const setHidden = useCallback(
+    async (providerId: number, name: string, hidden: boolean) => {
+      if (hidden && !window.confirm(`Hide ${name} from the public site? Their data is kept and you can show them again.`)) return;
+      setError('');
+      setBusyId(providerId);
+      try {
+        const res = await fetch(`/api/admin/providers/${providerId}/hidden`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${localStorage.getItem('tanexpo_auth_token') || ''}`
+          },
+          body: JSON.stringify({ hidden })
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
@@ -70,7 +99,7 @@ export const AdminVerifyModal: React.FC<{ onClose: () => void }> = ({ onClose })
               Verify operators
             </h2>
             <p className="text-sm text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-              Check the TALA licence before verifying. Verified operators get the badge travelers see.
+              Check the TALA licence before verifying. Verified operators get the badge travelers see. Hide takes spam or test accounts off the public site.
             </p>
           </div>
           <button
@@ -147,12 +176,29 @@ export const AdminVerifyModal: React.FC<{ onClose: () => void }> = ({ onClose })
                   {p.verified ? <ShieldCheck className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
                   {p.verified ? 'Verified' : 'Pending'}
                 </span>
+                {p.hidden && (
+                  <span className="inline-flex items-center gap-1 mt-1.5 ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border bg-stone-100 dark:bg-stone-900/60 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-700">
+                    <EyeOff className="w-3 h-3" />
+                    Hidden from the public
+                  </span>
+                )}
               </div>
+              <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyId === p.id}
+                onClick={() => void setHidden(p.id, p.name, !p.hidden)}
+                aria-label={p.hidden ? `Show ${p.name} again` : `Hide ${p.name}`}
+                className="min-h-[44px] px-3 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 bg-white dark:bg-[#101914] text-[#284435] dark:text-[#EDF3EF] border border-[#DED5C6] dark:border-[#2A3E31] hover:bg-[#F3EDE2] dark:hover:bg-[#1A2820]"
+              >
+                {p.hidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                {p.hidden ? 'Show' : 'Hide'}
+              </button>
               <button
                 type="button"
                 disabled={busyId === p.id}
                 onClick={() => void setVerified(p.id, !p.verified)}
-                className={`min-h-[44px] px-4 rounded-xl text-sm font-bold cursor-pointer shrink-0 disabled:opacity-50 ${
+                className={`flex-1 sm:flex-none min-h-[44px] px-4 rounded-xl text-sm font-bold cursor-pointer shrink-0 disabled:opacity-50 ${
                   p.verified
                     ? 'bg-white dark:bg-[#101914] text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-950/40'
                     : 'bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] dark:hover:bg-emerald-700 text-white'
@@ -160,6 +206,7 @@ export const AdminVerifyModal: React.FC<{ onClose: () => void }> = ({ onClose })
               >
                 {busyId === p.id ? 'Saving…' : p.verified ? 'Remove verification' : 'Mark verified'}
               </button>
+              </div>
             </li>
           ))}
         </ul>

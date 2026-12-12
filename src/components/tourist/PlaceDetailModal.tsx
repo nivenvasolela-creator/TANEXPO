@@ -1,4 +1,5 @@
 import { photoProps, PHOTO_SIZES } from '../../utils/images';
+import { PhotoViewer, viewerSources } from '../shared/PhotoViewer';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
@@ -22,7 +23,8 @@ import {
   Truck, 
   Users, 
   Check, 
-  HeartPulse
+  HeartPulse,
+  Maximize2
 } from 'lucide-react';
 import { DestinationPlace } from '../../types';
 
@@ -51,6 +53,7 @@ export const PlaceDetailModal: React.FC = () => {
   } = useApp();
 
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<'overview' | 'photos' | 'logistics' | 'operators'>('overview');
 
@@ -73,6 +76,10 @@ export const PlaceDetailModal: React.FC = () => {
   ] : []);
 
   const activePhoto = currentImages[activePhotoIndex] || currentImages[0];
+  const openViewer = (idx: number) => {
+    setActivePhotoIndex(idx);
+    setViewerIndex(idx);
+  };
 
   const handleNextPhoto = () => {
     if (currentImages.length > 0) {
@@ -310,7 +317,15 @@ export const PlaceDetailModal: React.FC = () => {
                         className="w-full h-full object-cover" 
                       />
                     )}
-                    <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/35 to-transparent" />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+                    {activePhoto && (
+                      <button
+                        type="button"
+                        onClick={() => openViewer(activePhotoIndex)}
+                        aria-label={`See ${activePhoto.caption || selectedDestination.name} full screen`}
+                        className="absolute inset-0 w-full h-full cursor-zoom-in"
+                      />
+                    )}
 
                     {/* Top Badges */}
                     <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
@@ -330,7 +345,7 @@ export const PlaceDetailModal: React.FC = () => {
                     </div>
 
                     {/* Bottom Title & Tagline */}
-                    <div className="absolute bottom-4 left-4 right-4 text-white">
+                    <div className="absolute bottom-4 left-4 right-4 text-white pointer-events-none">
                       <h2 className="font-serif text-2xl sm:text-4xl font-bold tracking-tight text-white mb-1.5 drop-shadow-md">
                         {selectedDestination.name}
                       </h2>
@@ -471,6 +486,16 @@ export const PlaceDetailModal: React.FC = () => {
                       className="w-full h-full object-cover transition-all duration-500" 
                     />
                     <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
+                    <button
+                      type="button"
+                      onClick={() => openViewer(activePhotoIndex)}
+                      aria-label={`See ${activePhoto.caption || selectedDestination.name} full screen`}
+                      className="absolute inset-0 w-full h-full cursor-zoom-in"
+                    />
+                    <span className="absolute top-4 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold border border-white/20 pointer-events-none">
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      Full screen
+                    </span>
 
                     {/* Left / Right Carousel Controls */}
                     {currentImages.length > 1 && (
@@ -507,7 +532,7 @@ export const PlaceDetailModal: React.FC = () => {
                     </div>
 
                     {/* Bottom Caption Overlay */}
-                    <div className="absolute bottom-4 left-4 right-4 text-white">
+                    <div className="absolute bottom-4 left-4 right-4 text-white pointer-events-none">
                       <h3 className="font-serif text-lg sm:text-xl font-bold text-white mb-1 drop-shadow-md">
                         {selectedDestination.name}
                       </h3>
@@ -555,7 +580,7 @@ export const PlaceDetailModal: React.FC = () => {
                       <span>All Photographs ({currentImages.length})</span>
                     </h4>
                     <span className="text-xs text-[#6B7A72] dark:text-[#8DA195]">
-                      Click any photo to view in high resolution
+                      Tap any photo to see it full screen
                     </span>
                   </div>
 
@@ -564,10 +589,7 @@ export const PlaceDetailModal: React.FC = () => {
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => {
-                          setActivePhotoIndex(idx);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
+                        onClick={() => openViewer(idx)}
                         className={`p-2.5 rounded-2xl bg-white dark:bg-[#152019] border text-left transition-all cursor-pointer group shadow-2xs ${
                           activePhotoIndex === idx 
                             ? 'border-[#284435] dark:border-[#E8B94A] ring-2 ring-[#284435]/20 dark:ring-[#E8B94A]/20' 
@@ -918,6 +940,19 @@ export const PlaceDetailModal: React.FC = () => {
           </div>
         </div>
       </div>
+      {viewerIndex !== null && currentImages.length > 0 && (
+        <PhotoViewer
+          title={selectedDestination.name}
+          start={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+          items={currentImages.map((img) => ({
+            kind: 'image' as const,
+            ...viewerSources(img.url),
+            caption: img.caption,
+            alt: img.caption || selectedDestination.name
+          }))}
+        />
+      )}
     </div>
   );
 };

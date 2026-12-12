@@ -8,7 +8,7 @@ import { requireAuth, requireRole } from './auth.js';
 import { getSupabaseStorage, type SupabaseStorageConfig } from './config.js';
 
 /*
- * Photos and videos on tour packages.
+ * Photos and videos on tour packages and on operators' business profiles.
  *
  * Files are stored on the same persistent disk as the database (MEDIA_DIR, default
  * <parent of PG_DATA_DIR>/media) under random names, and served from /media/<name>.
@@ -183,10 +183,26 @@ function removeMediaFile(url: string): void {
   }).catch(() => {});
 }
 
-/** Deletes every stored file of a listing (used when the listing itself is deleted). */
+/** Deletes every stored file of a listing or business profile (used when it is deleted). */
 export function removeListingMediaFiles(listingData: any): void {
   const media: ListingMedia[] = Array.isArray(listingData?.media) ? listingData.media : [];
   for (const item of media) removeMediaFile(item.url);
+}
+
+export const MAX_IMAGES_PER_PROFILE = 20;
+export const MAX_VIDEOS_PER_PROFILE = 3;
+
+interface MediaOwner {
+  /** URL segment and table: package media live on listings, business media on providers. */
+  path: 'listings' | 'providers';
+  table: 'listings' | 'providers';
+  /** Messages for when the limit is reached (full sentences so they can be translated). */
+  tooManyImages: (max: number) => string;
+  tooManyVideos: (max: number) => string;
+  maxImages: number;
+  maxVideos: number;
+  /** Returns the row's id + data when the signed-in user may change it; otherwise answers and returns null. */
+  load: (req: Request, res: Response) => Promise<{ id: number; data: any } | null>;
 }
 
 async function loadOwnedListing(req: Request, res: Response): Promise<{ id: number; data: any } | null> {
@@ -211,10 +227,55 @@ async function loadOwnedListing(req: Request, res: Response): Promise<{ id: numb
   return { id, data: row.data };
 }
 
-async function saveMedia(id: number, data: any, media: ListingMedia[]): Promise<any> {
+async function loadOwnedProviderProfile(req: Request, res: Response): Promise<{ id: number; data: any } | null> {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid provider ID' });
+    return null;
+  }
+  const db = await getDb();
+  const result = await db.query<any>('SELECT id, owner_user_id, data FROM providers WHERE id = $1', [id]);
+  if (!result.rows.length) {
+    res.status(404).json({ error: 'Provider not found' });
+    return null;
+  }
+  const row = result.rows[0];
+  const authUser = req.authUser!;
+  const ownProviderId = Number(authUser.providerProfile?.providerId);
+  const isOwner = row.owner_user_id === authUser.id || (!row.owner_user_id && ownProviderId === id);
+  if (authUser.role !== 'admin' && !isOwner) {
+    res.status(403).json({ error: 'Forbidden: you can only change your own business profile' });
+    return null;
+  }
+  return { id, data: row.data };
+}
+
+const OWNERS: MediaOwner[] = [
+  {
+    path: 'listings',
+    table: 'listings',
+    tooManyImages: (max) => `A package can have at most ${max} photos.`,
+    tooManyVideos: (max) => `A package can have at most ${max} videos.`,
+    maxImages: MAX_IMAGES_PER_LISTING,
+    maxVideos: MAX_VIDEOS_PER_LISTING,
+    load: loadOwnedListing
+  },
+  {
+    path: 'providers',
+    table: 'providers',
+    tooManyImages: (max) => `A business profile can have at most ${max} photos.`,
+    tooManyVideos: (max) => `A business profile can have at most ${max} videos.`,
+    maxImages: MAX_IMAGES_PER_PROFILE,
+    maxVideos: MAX_VIDEOS_PER_PROFILE,
+    load: loadOwnedProviderProfile
+  }
+];
+
+async function saveMedia(owner: MediaOwner, id: number, data: any, media: ListingMedia[]): Promise<any> {
   const db = await getDb();
   const updated = { ...data, media };
-  await db.query('UPDATE listings SET data = $1 WHERE id = $2', [JSON.stringify(updated), id]);
+  // owner.table is one of two fixed names, never user input.
+  await db.query(`UPDATE ${owner.table} SET data = $1 WHERE id = $2`, [JSON.stringify(updated), id]);
   return updated;
 }
 
@@ -230,97 +291,102 @@ const uploadLimiter = rateLimit({
 
 export const mediaRouter = express.Router();
 
-// Upload one photo or video. Body: the raw file bytes.
-mediaRouter.post(
-  '/listings/:id/media',
-  requireAuth,
-  requireRole('provider', 'admin'),
-  uploadLimiter,
-  express.raw({ type: () => true, limit: MAX_VIDEO_BYTES }),
-  async (req: Request, res: Response) => {
-    try {
-      const listing = await loadOwnedListing(req, res);
-      if (!listing) return;
-      const buf: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      const type = sniffMedia(buf);
-      if (!type) {
-        res.status(415).json({ error: 'Only JPEG, PNG or WebP photos and MP4, WebM or MOV videos can be uploaded.' });
-        return;
-      }
-      if (type.kind === 'image' && buf.length > MAX_IMAGE_BYTES) {
-        res.status(413).json({ error: 'Photos can be at most 8 MB.' });
-        return;
-      }
-      const media: ListingMedia[] = Array.isArray(listing.data.media) ? listing.data.media : [];
-      const sameKind = media.filter((m) => m.kind === type.kind).length;
-      const max = type.kind === 'image' ? MAX_IMAGES_PER_LISTING : MAX_VIDEOS_PER_LISTING;
-      if (sameKind >= max) {
-        res.status(409).json({ error: `A package can have at most ${max} ${type.kind === 'image' ? 'photos' : 'videos'}.` });
-        return;
-      }
+// The response names the updated record the way the app stores it.
+const resultKey = (owner: MediaOwner) => (owner.path === 'listings' ? 'listing' : 'provider');
 
-      const name = `${crypto.randomBytes(16).toString('hex')}.${type.ext}`;
-      const url = await storeFile(name, type.mime, buf);
+for (const owner of OWNERS) {
+  // Upload one photo or video. Body: the raw file bytes.
+  mediaRouter.post(
+    `/${owner.path}/:id/media`,
+    requireAuth,
+    requireRole('provider', 'admin'),
+    uploadLimiter,
+    express.raw({ type: () => true, limit: MAX_VIDEO_BYTES }),
+    async (req: Request, res: Response) => {
+      try {
+        const target = await owner.load(req, res);
+        if (!target) return;
+        const buf: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const type = sniffMedia(buf);
+        if (!type) {
+          res.status(415).json({ error: 'Only JPEG, PNG or WebP photos and MP4, WebM or MOV videos can be uploaded.' });
+          return;
+        }
+        if (type.kind === 'image' && buf.length > MAX_IMAGE_BYTES) {
+          res.status(413).json({ error: 'Photos can be at most 8 MB.' });
+          return;
+        }
+        const media: ListingMedia[] = Array.isArray(target.data.media) ? target.data.media : [];
+        const sameKind = media.filter((m) => m.kind === type.kind).length;
+        const max = type.kind === 'image' ? owner.maxImages : owner.maxVideos;
+        if (sameKind >= max) {
+          res.status(409).json({ error: type.kind === 'image' ? owner.tooManyImages(max) : owner.tooManyVideos(max) });
+          return;
+        }
 
-      const item: ListingMedia = {
-        id: name.split('.')[0].slice(0, 12),
-        kind: type.kind,
-        url,
-        mime: type.mime,
-        bytes: buf.length,
-        createdAt: new Date().toISOString()
-      };
-      const updated = await saveMedia(listing.id, listing.data, [...media, item]);
-      res.status(201).json({ success: true, media: item, listing: updated });
-    } catch {
-      res.status(500).json({ error: 'Upload failed' });
+        const name = `${crypto.randomBytes(16).toString('hex')}.${type.ext}`;
+        const url = await storeFile(name, type.mime, buf);
+
+        const item: ListingMedia = {
+          id: name.split('.')[0].slice(0, 12),
+          kind: type.kind,
+          url,
+          mime: type.mime,
+          bytes: buf.length,
+          createdAt: new Date().toISOString()
+        };
+        const updated = await saveMedia(owner, target.id, target.data, [...media, item]);
+        res.status(201).json({ success: true, media: item, [resultKey(owner)]: updated });
+      } catch {
+        res.status(500).json({ error: 'Upload failed' });
+      }
     }
-  }
-);
+  );
 
-// Remove one item.
-mediaRouter.delete(
-  '/listings/:id/media/:mediaId',
-  requireAuth,
-  requireRole('provider', 'admin'),
-  async (req: Request, res: Response) => {
-    try {
-      const listing = await loadOwnedListing(req, res);
-      if (!listing) return;
-      const media: ListingMedia[] = Array.isArray(listing.data.media) ? listing.data.media : [];
-      const target = media.find((m) => m.id === req.params.mediaId);
-      if (!target) {
-        res.status(404).json({ error: 'Photo or video not found' });
-        return;
+  // Remove one item.
+  mediaRouter.delete(
+    `/${owner.path}/:id/media/:mediaId`,
+    requireAuth,
+    requireRole('provider', 'admin'),
+    async (req: Request, res: Response) => {
+      try {
+        const target = await owner.load(req, res);
+        if (!target) return;
+        const media: ListingMedia[] = Array.isArray(target.data.media) ? target.data.media : [];
+        const item = media.find((m) => m.id === req.params.mediaId);
+        if (!item) {
+          res.status(404).json({ error: 'Photo or video not found' });
+          return;
+        }
+        const updated = await saveMedia(owner, target.id, target.data, media.filter((m) => m.id !== item.id));
+        removeMediaFile(item.url);
+        res.json({ success: true, [resultKey(owner)]: updated });
+      } catch {
+        res.status(500).json({ error: 'Could not remove it' });
       }
-      const updated = await saveMedia(listing.id, listing.data, media.filter((m) => m.id !== target.id));
-      removeMediaFile(target.url);
-      res.json({ success: true, listing: updated });
-    } catch {
-      res.status(500).json({ error: 'Could not remove it' });
     }
-  }
-);
+  );
 
-// Make a photo the cover (first in the list).
-mediaRouter.put(
-  '/listings/:id/media/:mediaId/cover',
-  requireAuth,
-  requireRole('provider', 'admin'),
-  async (req: Request, res: Response) => {
-    try {
-      const listing = await loadOwnedListing(req, res);
-      if (!listing) return;
-      const media: ListingMedia[] = Array.isArray(listing.data.media) ? listing.data.media : [];
-      const target = media.find((m) => m.id === req.params.mediaId);
-      if (!target || target.kind !== 'image') {
-        res.status(404).json({ error: 'Photo not found' });
-        return;
+  // Make a photo the cover (first in the list).
+  mediaRouter.put(
+    `/${owner.path}/:id/media/:mediaId/cover`,
+    requireAuth,
+    requireRole('provider', 'admin'),
+    async (req: Request, res: Response) => {
+      try {
+        const target = await owner.load(req, res);
+        if (!target) return;
+        const media: ListingMedia[] = Array.isArray(target.data.media) ? target.data.media : [];
+        const item = media.find((m) => m.id === req.params.mediaId);
+        if (!item || item.kind !== 'image') {
+          res.status(404).json({ error: 'Photo not found' });
+          return;
+        }
+        const updated = await saveMedia(owner, target.id, target.data, [item, ...media.filter((m) => m.id !== item.id)]);
+        res.json({ success: true, [resultKey(owner)]: updated });
+      } catch {
+        res.status(500).json({ error: 'Could not set the cover photo' });
       }
-      const updated = await saveMedia(listing.id, listing.data, [target, ...media.filter((m) => m.id !== target.id)]);
-      res.json({ success: true, listing: updated });
-    } catch {
-      res.status(500).json({ error: 'Could not set the cover photo' });
     }
-  }
-);
+  );
+}
