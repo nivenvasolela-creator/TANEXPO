@@ -82,7 +82,7 @@ define(['./workbox-17772b39'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "/index.html",
-    "revision": "0.43ibi2ckjkg"
+    "revision": "0.isfpo23sa9g"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {
@@ -112,7 +112,7 @@ define(['./workbox-17772b39'], (function (workbox) { 'use strict';
       statuses: [200]
     })]
   }), 'GET');
-  workbox.registerRoute(/^https:\/\/.*\.(?:tile\.openstreetmap\.org|basemaps\.cartocdn\.com|arcgisonline\.com)\/.*/i, new workbox.CacheFirst({
+  workbox.registerRoute(/^https:\/\/.*\.(?:tile\.openstreetmap\.org|basemaps\.cartocdn\.com|arcgisonline\.com|maps\.geoapify\.com)\/.*/i, new workbox.CacheFirst({
     "cacheName": "tanexpo-map-tiles",
     plugins: [new workbox.ExpirationPlugin({
       maxEntries: 120,
