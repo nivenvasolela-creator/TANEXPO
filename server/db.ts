@@ -362,6 +362,14 @@ async function initSchemaAndSeed(database: DbQueryable) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS provider_payout_settings (
+      provider_id INTEGER PRIMARY KEY,
+      rail TEXT NOT NULL,
+      account TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS notification_log (
       id TEXT PRIMARY KEY,
       notification_key TEXT UNIQUE NOT NULL,

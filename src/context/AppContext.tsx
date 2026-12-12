@@ -114,6 +114,8 @@ interface AppContextType {
   retryCatalog: () => Promise<void>;
   refreshData: () => Promise<void>;
   paymentsMode: 'simulated' | 'live';
+  commissionRate: number;
+  apiFetch: (url: string, options?: RequestInit, opts?: { redirectOn401?: boolean }) => Promise<Response>;
   seedDemoCatalog: boolean;
   /** Public Geoapify tiles key from the server, or null to use the free OpenStreetMap tiles. */
   geoapifyKey: string | null;
@@ -184,8 +186,8 @@ interface AppContextType {
     pickupLocation?: string;
     message?: string;
   }) => Promise<Lead | null>;
-  updateLeadStatus: (leadId: number, status: LeadStatus) => void;
-  sendQuote: (leadId: number, quote: Quote) => void;
+  updateLeadStatus: (leadId: number, status: LeadStatus) => Promise<{ ok: boolean; error?: string }>;
+  sendQuote: (leadId: number, quote: Quote) => Promise<{ ok: boolean; error?: string }>;
   acceptQuote: (leadId: number) => Promise<Booking | null>;
   declineQuote: (leadId: number) => void;
   markLeadBookedDirect: (leadId: number) => Promise<Booking | null>;
@@ -289,6 +291,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reviews, setReviews] = useState<Review[]>([]);
   const [catalogLoaded, setCatalogLoaded] = useState<boolean>(false);
   const [paymentsMode, setPaymentsMode] = useState<'simulated' | 'live'>('simulated');
+  const [commissionRate, setCommissionRate] = useState<number>(COMMISSION_RATE);
   const [seedDemoCatalog, setSeedDemoCatalog] = useState<boolean>(false);
   const [geoapifyKey, setGeoapifyKey] = useState<string | null>(null);
 
@@ -491,6 +494,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await res.json();
       if (data.paymentsMode === 'live' || data.paymentsMode === 'simulated') {
         setPaymentsMode(data.paymentsMode);
+      }
+      if (typeof data.commissionRate === 'number' && data.commissionRate >= 0 && data.commissionRate <= 1) {
+        setCommissionRate(data.commissionRate);
       }
       if (typeof data.seedDemoCatalog === 'boolean') {
         setSeedDemoCatalog(data.seedDemoCatalog);
@@ -1034,33 +1040,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateLeadStatus = (leadId: number, status: LeadStatus) => {
+  const updateLeadStatus = async (leadId: number, status: LeadStatus): Promise<{ ok: boolean; error?: string }> => {
+    const before = leads.find((l) => l.id === leadId);
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, status, lastUpdated: new Date().toISOString() } : l))
     );
-
-    apiFetch(`/api/leads/${leadId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ status })
-    }).catch((e) => console.warn('Backend update lead error:', e));
+    try {
+      const res = await apiFetch(`/api/leads/${leadId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status })
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok) {
+        // The server said no: put the lead back the way it was.
+        if (before) setLeads((prev) => prev.map((l) => (l.id === leadId ? before : l)));
+        return { ok: false, error: result?.error || 'Could not update this lead.' };
+      }
+      if (result?.lead) setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
+      return { ok: true };
+    } catch {
+      if (before) setLeads((prev) => prev.map((l) => (l.id === leadId ? before : l)));
+      return { ok: false, error: 'No connection. Nothing was changed.' };
+    }
   };
 
-  const sendQuote = (leadId: number, quote: Quote) => {
-    apiFetch(`/api/leads/${leadId}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        status: 'Negotiating',
-        quote,
-        newMessage: `Official Custom Quote generated: TZS ${quote.total.toLocaleString()} (Valid until ${quote.validUntil}). ${quote.note || ''}`
-      })
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((result) => {
-        if (result?.lead) {
-          setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
-        }
-      })
-      .catch((e) => console.warn('Backend send quote error:', e));
+  const sendQuote = async (leadId: number, quote: Quote): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await apiFetch(`/api/leads/${leadId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          status: 'Negotiating',
+          quote,
+          newMessage: `Official Custom Quote generated: TZS ${quote.total.toLocaleString()} (Valid until ${quote.validUntil}). ${quote.note || ''}`
+        })
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok) return { ok: false, error: result?.error || 'Could not send the quote. Try again.' };
+      if (result?.lead) {
+        setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'No connection. The quote was not sent.' };
+    }
   };
 
   const sendMessageOnLead = (leadId: number, text: string, _sender: 'tourist' | 'provider') => {
@@ -1340,6 +1362,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isProvider,
         catalogLoaded,
         paymentsMode,
+        commissionRate,
+        apiFetch,
         seedDemoCatalog,
         geoapifyKey,
         categories,
