@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarCheck, MapPin, Map as MapIcon, Users, Wallet, ArrowRight, LocateFixed, Loader2, Scale } from 'lucide-react';
+import { CalendarCheck, MapPin, Map as MapIcon, Users, ArrowRight, LocateFixed, Loader2, Scale } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { CategoryId, DestinationPlace } from '../../types';
 import { DESTINATION_COORDINATES, LatLng, distanceKm, formatDistance } from '../../data/placeCoordinates';
@@ -79,65 +79,46 @@ export const PlacesExplore: React.FC = () => {
     setTouristTab('map');
   };
 
+  const chip = (active: boolean) =>
+    `shrink-0 h-10 px-4 rounded-full text-[13px] font-semibold border cursor-pointer flex items-center gap-1.5 transition-colors ${
+      active
+        ? 'bg-[#284435] text-white border-[#284435]'
+        : 'bg-white dark:bg-[#152019] text-[#284435] dark:text-[#EDF3EF] border-[#E8DFC9] dark:border-[#23352A] hover:border-[#CDBFA5]'
+    }`;
+
   return (
     <div className="space-y-6 pb-6">
-      <header className="space-y-1">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#D97843]">Where to go</p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#284435] dark:text-[#EDF3EF]">Places to visit in Tanzania</h1>
-        <p className="text-sm text-[#6B7A72] dark:text-[#8DA195]">
+      <header className="pt-2 sm:pt-6 space-y-1.5">
+        <h1 className="font-serif text-[34px] leading-[1.1] sm:text-5xl font-bold tracking-tight text-[#1F2A24] dark:text-[#EDF3EF]">Places to visit</h1>
+        <p className="text-[15px] text-[#6B7A72] dark:text-[#8DA195]">
           {`${nowCount} of ${destinations.length} places are at their best in ${MONTH_NAMES[month]}.`}
         </p>
       </header>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 [scrollbar-width:none]">
-          {[{ id: 'all' as const, label: 'All places' }, ...categories
-            // Only activities that have place guides, so a chip never shows an empty list.
-            .filter((c) => destinations.some((d) => d.categoryId === c.id))
-            .map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={category === c.id}
-              onClick={() => setCategory(c.id)}
-              className={`shrink-0 min-h-[40px] px-4 rounded-full text-xs font-bold border cursor-pointer ${
-                category === c.id
-                  ? 'bg-[#284435] text-white border-[#284435]'
-                  : 'bg-white dark:bg-[#152019] text-[#284435] dark:text-[#EDF3EF] border-[#E8DFC9] dark:border-[#23352A]'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          aria-pressed={onlyNow}
-          onClick={() => setOnlyNow((v) => !v)}
-          className={`min-h-[40px] px-4 rounded-full text-xs font-bold border cursor-pointer flex items-center gap-1.5 ${
-            onlyNow
-              ? 'bg-emerald-700 text-white border-emerald-700'
-              : 'bg-white dark:bg-[#152019] text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
-          }`}
-        >
+      {/* One row of filters */}
+      <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+        <button type="button" aria-pressed={onlyNow} onClick={() => setOnlyNow((v) => !v)} className={chip(onlyNow)}>
           <CalendarCheck className="w-4 h-4" />
           Best in {MONTH_NAMES[month]}
         </button>
-        <button
-          type="button"
-          onClick={locate}
-          className="min-h-[40px] px-4 rounded-full text-xs font-bold border cursor-pointer flex items-center gap-1.5 bg-white dark:bg-[#152019] text-[#2563EB] border-blue-200 dark:border-blue-900"
-        >
+        <button type="button" aria-pressed={!!me} onClick={me ? () => setMe(null) : locate} className={chip(!!me)}>
           {locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <LocateFixed className="w-4 h-4" />}
-          {me ? 'Sorted by distance' : 'Nearest to me'}
+          Near me
         </button>
+        <span className="shrink-0 w-px my-2 bg-[#E8DFC9] dark:bg-[#23352A]" aria-hidden="true" />
+        {[{ id: 'all' as const, label: 'All places' }, ...categories
+          // Only activities that have place guides, so a chip never shows an empty list.
+          .filter((c) => destinations.some((d) => d.categoryId === c.id))
+          .map((c) => ({ id: c.id, label: language === 'sw' && c.labelSw ? c.labelSw : c.label }))].map((c) => (
+          <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)} className={chip(category === c.id)}>
+            {c.label}
+          </button>
+        ))}
       </div>
       {locError && <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-300">{locError}</p>}
 
-      {/* Place suggestions */}
       {places.length === 0 ? (
-        <p className="p-6 rounded-2xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] text-sm text-[#6B7A72] dark:text-[#8DA195]">
+        <p className="p-6 rounded-3xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] text-sm text-[#6B7A72] dark:text-[#8DA195]">
           No places match. Try another filter.
         </p>
       ) : (
@@ -145,83 +126,56 @@ export const PlacesExplore: React.FC = () => {
           {places.map(({ d, now, km, operators }) => (
             <article
               key={d.id}
-              className="group bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] overflow-hidden shadow-xs hover:shadow-lg transition-shadow flex flex-col"
+              className="group bg-white dark:bg-[#152019] rounded-3xl border border-[#EDE5D5] dark:border-[#23352A] overflow-hidden hover:shadow-lg transition-shadow flex flex-col"
             >
-              <button type="button" onClick={() => setSelectedDestination(d)} className="relative h-56 overflow-hidden bg-[#284435] text-left cursor-pointer">
-                {d.featuredImage && (
-                  <img
-                    {...photoProps(d.featuredImage, '(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw')}
-                    alt={d.name}
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                  />
-                )}
-                <span className="absolute inset-0 bg-linear-to-t from-black/80 via-black/15 to-transparent" />
-                <span className="absolute left-4 top-4 flex flex-wrap gap-1.5">
-                  {now && (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/90 text-white text-[11px] font-bold shadow-sm">
-                      Great in {MONTH_NAMES[month]}
-                    </span>
+              {/* The whole top opens the guide */}
+              <button type="button" onClick={() => setSelectedDestination(d)} className="text-left cursor-pointer">
+                <span className="block relative h-52 overflow-hidden bg-[#284435]">
+                  {d.featuredImage && (
+                    <img
+                      {...photoProps(d.featuredImage, '(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw')}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                    />
                   )}
-                  {km !== null && (
-                    <span className="px-2.5 py-1 rounded-full bg-white/90 text-[#1C2C24] text-[11px] font-bold shadow-sm">{formatDistance(km)} away</span>
-                  )}
-                </span>
-                <span className="absolute left-4 right-4 bottom-4 text-white">
-                  <span className="block text-[11px] font-semibold text-white/80 flex items-center gap-1">
-                    <MapPin className="w-3 h-3" /> {d.region}
+                  <span className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                    {now && (
+                      <span className="px-2.5 py-1 rounded-full bg-white/90 text-emerald-800 text-[11px] font-bold shadow-sm">
+                        Great in {MONTH_NAMES[month]}
+                      </span>
+                    )}
+                    {km !== null && (
+                      <span className="px-2.5 py-1 rounded-full bg-white/90 text-[#1C2C24] text-[11px] font-bold shadow-sm">{formatDistance(km)} away</span>
+                    )}
                   </span>
-                  <span className="block font-serif text-2xl font-bold leading-tight">{d.name}</span>
+                </span>
+                <span className="block p-4 pb-2 space-y-1">
+                  <span className="block font-serif text-xl font-bold text-[#1F2A24] dark:text-[#EDF3EF] leading-snug">{d.name}</span>
+                  <span className="flex items-center gap-1 text-[13px] text-[#6B7A72] dark:text-[#8DA195]">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{d.region}</span>
+                  </span>
+                  <span className="block pt-1 text-sm text-[#4D5E55] dark:text-[#B5C5BC] line-clamp-2">{d.tagline}</span>
                 </span>
               </button>
-
-              <div className="p-5 flex-1 flex flex-col gap-3">
-                <p className="text-sm text-[#4D5E55] dark:text-[#B5C5BC]">{d.tagline}</p>
-                <dl className="grid gap-2 text-xs">
-                  <div className="flex gap-2">
-                    <dt className="sr-only">Best time</dt>
-                    <CalendarCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                    <dd className="text-[#1F2A24] dark:text-[#EDF3EF] line-clamp-2">{d.bestTimeToVisit}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="sr-only">Typical cost</dt>
-                    <Wallet className="w-4 h-4 text-[#D97843] shrink-0" />
-                    <dd className="text-[#1F2A24] dark:text-[#EDF3EF]">{d.typicalCostRangeTZS}</dd>
-                  </div>
-                </dl>
-                {d.highlights.length > 0 && (
-                  <ul className="flex flex-wrap gap-1.5">
-                    {d.highlights.slice(0, 3).map((h) => (
-                      <li key={h} className="px-2 py-1 rounded-lg bg-[#FAF7F2] dark:bg-[#101914] text-[11px] text-[#4D5E55] dark:text-[#A7B9B0] line-clamp-1 max-w-full">
-                        {h}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <div className="mt-auto pt-2 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => findOperators(d)}
-                    className="col-span-2 min-h-[44px] rounded-xl bg-[#284435] hover:bg-[#1E332A] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Users className="w-4 h-4" />
-                    {operators > 0 ? `See ${operators} operator${operators === 1 ? '' : 's'}` : 'Find operators'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDestination(d)}
-                    className="min-h-[44px] rounded-xl border border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF] text-sm font-bold flex items-center justify-center gap-1.5 hover:bg-[#FAF7F2] dark:hover:bg-[#1A2820] cursor-pointer"
-                  >
-                    Guide <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => showOnMap(d)}
-                    className="min-h-[44px] rounded-xl border border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF] text-sm font-bold flex items-center justify-center gap-1.5 hover:bg-[#FAF7F2] dark:hover:bg-[#1A2820] cursor-pointer"
-                  >
-                    <MapIcon className="w-4 h-4" /> Map
-                  </button>
-                </div>
+              <div className="mt-auto px-4 pb-4 pt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => findOperators(d)}
+                  className="flex-1 h-11 rounded-xl bg-[#284435] hover:bg-[#1E332A] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  {operators > 0 ? `See ${operators} operator${operators === 1 ? '' : 's'}` : 'Find operators'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => showOnMap(d)}
+                  aria-label={`Show ${d.name} on the map`}
+                  className="w-11 h-11 rounded-xl border border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF] flex items-center justify-center hover:bg-[#FAF7F2] dark:hover:bg-[#1A2820] cursor-pointer"
+                >
+                  <MapIcon className="w-[18px] h-[18px]" />
+                </button>
               </div>
             </article>
           ))}

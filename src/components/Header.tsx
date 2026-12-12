@@ -212,7 +212,7 @@ export const Header: React.FC = () => {
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
             title={theme === 'dark' ? 'Light Theme' : 'Dark Theme'}
-            className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#DED5C6] dark:border-[#23352A] bg-white dark:bg-[#152019] text-[#52645A] dark:text-[#E8B94A] hover:text-[#1F2A24] dark:hover:text-[#EDF3EF] hover:bg-zinc-50 dark:hover:bg-[#1A2820] transition-all cursor-pointer"
+            className="hidden sm:flex w-10 h-10 rounded-xl items-center justify-center border border-[#DED5C6] dark:border-[#23352A] bg-white dark:bg-[#152019] text-[#52645A] dark:text-[#E8B94A] hover:text-[#1F2A24] dark:hover:text-[#EDF3EF] hover:bg-zinc-50 dark:hover:bg-[#1A2820] transition-all cursor-pointer"
           >
             {theme === 'dark' ? (
               <Sun className="w-4 h-4 text-[#E8B94A]" />
@@ -309,15 +309,32 @@ export const Header: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Legal & BOT Compliance Info Box */}
-                <div className="p-2.5 rounded-xl bg-[#EAF3EC] dark:bg-[#12281D] border border-[#CDE3D4] dark:border-[#1E3B29] space-y-1 text-[11px] text-[#1F2A24] dark:text-[#D2E9DA]">
-                  <div className="flex items-center gap-1.5 font-bold text-[#284435] dark:text-[#A3E6C0]">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Bank of Tanzania (BOT) Compliant</span>
+                {/* Theme (the separate moon button is hidden on phones) */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-[#52645A] dark:text-[#B5C5BC] flex items-center gap-1.5">
+                    <Moon className="w-3.5 h-3.5 text-[#D97843]" />
+                    Theme
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['light', 'dark'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={theme === mode}
+                        onClick={() => {
+                          if (theme !== mode) toggleTheme();
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                          theme === mode
+                            ? 'bg-[#284435] dark:bg-[#1F3327] text-white border-[#284435] dark:border-[#2E4537]'
+                            : 'bg-[#FAF7F2] dark:bg-[#0D1511] text-[#52645A] dark:text-[#B5C5BC] border-[#E8DFC9] dark:border-[#23352A] hover:bg-[#F3EFE6] dark:hover:bg-[#1A2820]'
+                        }`}
+                      >
+                        {mode === 'light' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                        {mode === 'light' ? 'Light' : 'Dark'}
+                      </button>
+                    ))}
                   </div>
-                  <p className="text-[10px] text-[#4D5E55] dark:text-[#B5C5BC] leading-relaxed">
-                    Tourism Act (No. 29 of 2008). All contracts and payments are legally invoiced and settled in Tanzanian Shillings (TZS).
-                  </p>
                 </div>
 
                 {/* Reset State Action (Admin only) */}

@@ -70,6 +70,7 @@ export const BookingRequestModal: React.FC = () => {
   // Until the traveler types their own budget, it follows the package price x group size.
   const [budgetEdited, setBudgetEdited] = useState(false);
   const [pickup, setPickup] = useState('');
+  const [showMore, setShowMore] = useState(false);
   const [message, setMessage] = useState('');
   const [submittedLeadId, setSubmittedLeadId] = useState<number | null>(null);
 
@@ -249,7 +250,7 @@ export const BookingRequestModal: React.FC = () => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Elena Rostova"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                  className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
                 />
               </div>
 
@@ -264,7 +265,7 @@ export const BookingRequestModal: React.FC = () => {
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
                   placeholder="+255 7XX XXX XXX or name@mail.com"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                  className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -281,7 +282,7 @@ export const BookingRequestModal: React.FC = () => {
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                  className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
                 />
               </div>
 
@@ -297,11 +298,23 @@ export const BookingRequestModal: React.FC = () => {
                   required
                   value={groupSize}
                   onChange={(e) => setGroupSize(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                  className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
                 />
               </div>
             </div>
 
+            {/* Optional details stay out of the way until wanted */}
+            {!showMore ? (
+              <button
+                type="button"
+                onClick={() => setShowMore(true)}
+                className="w-full h-12 px-4 rounded-xl border border-dashed border-[#CDBFA5] dark:border-[#2A3E31] text-sm font-semibold text-[#284435] dark:text-[#EDF3EF] flex items-center justify-between gap-2 cursor-pointer hover:bg-[#FAF7F2] dark:hover:bg-[#152019]"
+              >
+                <span>Add budget, pickup or notes</span>
+                <span className="text-xs font-normal text-[#8A9790]">Optional</span>
+              </button>
+            ) : (
+              <div className="space-y-4 animate-fade-in">
             {/* Target Budget in TZS */}
             <div className="space-y-1">
               <label className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF] flex items-center gap-1">
@@ -320,7 +333,7 @@ export const BookingRequestModal: React.FC = () => {
                   }}
                   placeholder="e.g. 3,500,000"
                   aria-describedby="budget-hint"
-                  className="w-full pl-3 pr-12 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                  className="w-full pl-3.5 pr-12 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#8A9790]">TZS</span>
               </div>
@@ -359,7 +372,7 @@ export const BookingRequestModal: React.FC = () => {
                 value={pickup}
                 onChange={(e) => setPickup(e.target.value)}
                 placeholder="e.g. Kilimanjaro Airport (JRO) or your hotel name"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
+                className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500"
               />
               <datalist id="pickup-suggestions">
                 {PICKUP_SUGGESTIONS.map((p) => (
@@ -380,9 +393,12 @@ export const BookingRequestModal: React.FC = () => {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="e.g. Celebrating an anniversary, vegetarian meals, flight lands at 14:30, interested in photography pop-up roof..."
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500 resize-none"
+                className="w-full px-3.5 py-3 text-[15px] rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435] dark:focus:border-emerald-500 resize-none"
               />
             </div>
+
+              </div>
+            )}
 
             {/* Protection Notice */}
             <div className="p-3 rounded-xl bg-[#EAF3EC] dark:bg-emerald-950/40 border border-[#CDE3D4] dark:border-emerald-800/60 flex items-center gap-2 text-[11px] text-[#284435] dark:text-emerald-300">
@@ -394,7 +410,7 @@ export const BookingRequestModal: React.FC = () => {
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3 px-4 rounded-xl bg-[#284435] hover:bg-[#1E332A] dark:bg-[#1F3A2C] dark:hover:bg-[#284B38] text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full h-[52px] px-4 rounded-2xl bg-[#284435] hover:bg-[#1E332A] dark:bg-[#1F3A2C] dark:hover:bg-[#284B38] text-white text-[15px] font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
                 <span>Send Request to {provider.name}</span>

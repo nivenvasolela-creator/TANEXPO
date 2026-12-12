@@ -1,7 +1,9 @@
 [
  "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors",
  "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>, SRTM | &copy; <a href=\"https://opentopomap.org\">OpenTopoMap</a> (CC-BY-SA)",
+ "(min-width: 1024px) 20vw, (min-width: 640px) 28vw, 40vw",
  "(min-width: 1024px) 20vw, (min-width: 640px) 31vw, 44vw",
+ "(min-width: 1024px) 30vw, (min-width: 640px) 42vw, 72vw",
  "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw",
  "(min-width: 1024px) 960px, 100vw",
  "(min-width: 1280px) 33vw, (min-width: 768px) 50vw, 100vw",
@@ -46,6 +48,8 @@
  "Karibu Nyumbani • Tanzanian Resident Escapes",
  "Karibu Nyumbani, {0}!",
  "Karibu,",
+ "Karibu, {0}",
+ "Kila kitu, kote Tanzania",
  "Kila shughuli, kote Tanzania",
  "Kilimanjaro",
  "Kilimanjaro Intl (JRO)",

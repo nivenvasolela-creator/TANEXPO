@@ -109,3 +109,9 @@ export function useCollapsingTitle(containerRef: RefObject<HTMLElement | null>, 
     };
   }, [containerRef, title, key]);
 }
+
+/** Opens the tourist search sheet from anywhere (Home's search bar, shortcuts). */
+export const OPEN_SEARCH_EVENT = 'tanexpo:open-search';
+export function openSearch() {
+  window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+}

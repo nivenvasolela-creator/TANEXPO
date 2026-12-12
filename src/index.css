@@ -519,3 +519,10 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #2F4738;
 }
+
+/* Touch screens pinch to zoom: hide the +/- buttons there (less clutter on phones). */
+@media (pointer: coarse) {
+  .leaflet-control-zoom {
+    display: none;
+  }
+}
