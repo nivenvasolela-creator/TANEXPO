@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve('src');
 const SKIP_FILES = [/translations\.ts$/, /i18n\/sw/, /placeCoordinates\.ts$/, /\.test\./];
-const VISIBLE_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label']);
+const VISIBLE_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt', 'label', 'hint', 'emptyText']);
 const NON_UI_CALLS = new Set(['require', 'import', 'getItem', 'setItem', 'removeItem', 'querySelector', 'querySelectorAll',
   'addEventListener', 'removeEventListener', 'fetch', 'apiFetch', 'request', 'includes', 'startsWith', 'endsWith', 'split',
   'replace', 'match', 'test', 'getAttribute', 'setAttribute', 'createElement', 'matchMedia', 'toLocaleString', 'toLocaleDateString',
