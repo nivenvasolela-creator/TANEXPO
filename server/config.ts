@@ -142,7 +142,9 @@ export function assertPaymentConfig(): void {
   }
   if (gw === 'azampay') {
     for (const k of ['AZAMPAY_APP_NAME', 'AZAMPAY_CLIENT_ID', 'AZAMPAY_CLIENT_SECRET', 'PAYMENTS_WEBHOOK_TOKEN']) {
-      if (!process.env[k]?.trim()) throw new Error(`PAYMENTS_GATEWAY=azampay needs ${k}`);
+      const v = process.env[k]?.trim() || '';
+      if (!v) throw new Error(`PAYMENTS_GATEWAY=azampay needs ${k}`);
+      if (/^PASTE_/i.test(v)) throw new Error(`${k} still has the placeholder text: paste the real value from AzamPay`);
     }
     if ((process.env.PAYMENTS_WEBHOOK_TOKEN || '').trim().length < 24) {
       throw new Error('PAYMENTS_WEBHOOK_TOKEN must be at least 24 random characters');
