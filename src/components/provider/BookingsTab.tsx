@@ -102,10 +102,16 @@ export const BookingsTab: React.FC = () => {
                   >
                     ● {b.status}
                   </span>
-                  {b.paymentMethod && (
-                    <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] bg-[#FAF7F2] dark:bg-[#101914] px-2 py-0.5 rounded border border-[#E8DFC9] dark:border-[#23352A]">
-                      Paid via {b.paymentMethod}
+                  {b.paymentStatus === 'awaiting_payment' ? (
+                    <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                      Awaiting payment
                     </span>
+                  ) : (
+                    b.paymentMethod && (
+                      <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] bg-[#FAF7F2] dark:bg-[#101914] px-2 py-0.5 rounded border border-[#E8DFC9] dark:border-[#23352A]">
+                        {`Paid via ${b.paymentMethod}`}
+                      </span>
+                    )
                   )}
                 </div>
 

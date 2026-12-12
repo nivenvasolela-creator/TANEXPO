@@ -23,6 +23,7 @@ import {
 } from './auth.js';
 import {
   getPaymentsMode,
+  getPaymentGateway,
   isSeedDemoCatalogEnabled,
   isWhatsAppEnabled,
   getDarTodayStr,
@@ -41,6 +42,8 @@ import {
   initialTransactions
 } from '../src/data/initialData.js';
 import { estimateTripTZS } from '../src/utils/pricing.js';
+import { paymentsRouter } from './payments/routes.js';
+import { releaseWaitingPayouts } from './payments/service.js';
 
 export const apiRouter = express.Router();
 
@@ -50,7 +53,9 @@ const VALID_BOOKING_STATUSES = new Set(['Upcoming', 'Completed', 'Cancelled']);
 const VALID_PAYMENT_RAILS = new Set([
   'M-Pesa',
   'Tigo Pesa',
+  'Mixx by Yas',
   'Airtel Money',
+  'HaloPesa',
   'CRDB Bank',
   'NMB Bank'
 ]);
@@ -664,7 +669,8 @@ apiRouter.get('/config', (_req: Request, res: Response) => {
     seedDemoCatalog: isSeedDemoCatalogEnabled(),
     whatsappEnabled: isWhatsAppEnabled(),
     geoapifyKey: getGeoapifyKey(),
-    commissionRate: getCommissionRate()
+    commissionRate: getCommissionRate(),
+    paymentGateway: getPaymentGateway()
   });
 });
 
@@ -1240,6 +1246,8 @@ apiRouter.put(
            account_name = EXCLUDED.account_name, updated_at = EXCLUDED.updated_at`,
         [id, rail, account, body.accountName.trim(), now]
       );
+      // Shares that were waiting for this account are sent now.
+      void releaseWaitingPayouts(id).catch(() => undefined);
       res.json({ success: true, payout: { rail, account, accountName: body.accountName.trim(), updatedAt: now } });
     } catch {
       res.status(500).json({ error: 'Failed to save payout account' });
@@ -2106,6 +2114,7 @@ apiRouter.post(
         commissionTZS,
         netPayoutTZS,
         status: 'Upcoming' as const,
+        ...(getPaymentGateway() !== 'none' ? { paymentStatus: 'awaiting_payment' } : {}),
         referenceCode: refCode,
         createdAt: new Date().toISOString().split('T')[0],
         paymentMethod,
@@ -2284,8 +2293,8 @@ apiRouter.get('/transactions', requireAuth, async (req: Request, res: Response) 
 
 apiRouter.post('/transactions', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
-    if (getPaymentsMode() === 'live') {
-      res.status(403).json({ error: 'Client-recorded transactions are disabled in live payments mode' });
+    if (getPaymentsMode() === 'live' || getPaymentGateway() !== 'none') {
+      res.status(403).json({ error: 'Payments go through the payment company: use Pay with mobile money' });
       return;
     }
     const authUser = req.authUser!;
@@ -2657,6 +2666,10 @@ apiRouter.post(
         DELETE FROM bookings;
         DELETE FROM reviews;
         DELETE FROM transactions;
+        DELETE FROM payouts;
+        DELETE FROM ledger_entries;
+        DELETE FROM payment_webhook_events;
+        DELETE FROM payment_intents;
         DELETE FROM listings;
         DELETE FROM provider_payout_settings;
         DELETE FROM providers;
@@ -2788,6 +2801,7 @@ apiRouter.post(
 
 apiRouter.use(mediaRouter);
 apiRouter.use('/whatsapp', whatsappRouter);
+apiRouter.use('/payments', paymentsRouter);
 
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found' });

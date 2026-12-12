@@ -115,6 +115,9 @@ interface AppContextType {
   refreshData: () => Promise<void>;
   paymentsMode: 'simulated' | 'live';
   commissionRate: number;
+  paymentGateway: 'none' | 'mock' | 'azampay';
+  refreshPrivateData: () => Promise<void>;
+  ensureBookingForLead: (leadId: number) => Promise<{ booking?: Booking; error?: string }>;
   apiFetch: (url: string, options?: RequestInit, opts?: { redirectOn401?: boolean }) => Promise<Response>;
   seedDemoCatalog: boolean;
   /** Public Geoapify tiles key from the server, or null to use the free OpenStreetMap tiles. */
@@ -292,6 +295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [catalogLoaded, setCatalogLoaded] = useState<boolean>(false);
   const [paymentsMode, setPaymentsMode] = useState<'simulated' | 'live'>('simulated');
   const [commissionRate, setCommissionRate] = useState<number>(COMMISSION_RATE);
+  const [paymentGateway, setPaymentGateway] = useState<'none' | 'mock' | 'azampay'>('none');
   const [seedDemoCatalog, setSeedDemoCatalog] = useState<boolean>(false);
   const [geoapifyKey, setGeoapifyKey] = useState<string | null>(null);
 
@@ -494,6 +498,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await res.json();
       if (data.paymentsMode === 'live' || data.paymentsMode === 'simulated') {
         setPaymentsMode(data.paymentsMode);
+      }
+      if (data.paymentGateway === 'mock' || data.paymentGateway === 'azampay' || data.paymentGateway === 'none') {
+        setPaymentGateway(data.paymentGateway);
       }
       if (typeof data.commissionRate === 'number' && data.commissionRate >= 0 && data.commissionRate <= 1) {
         setCommissionRate(data.commissionRate);
@@ -1100,6 +1107,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch((e) => console.warn('Backend send message error:', e));
   };
 
+  /** Online payments: the booking exists first (waiting for payment), then the traveler pays for it. */
+  const ensureBookingForLead = async (leadId: number): Promise<{ booking?: Booking; error?: string }> => {
+    const existing = bookings.find((b) => b.leadId === leadId && b.status !== 'Cancelled');
+    if (existing) return { booking: existing };
+    const lead = leads.find((l) => l.id === leadId);
+    if (!lead) return { error: 'Request not found' };
+    try {
+      const res = await apiFetch('/api/bookings', {
+        method: 'POST',
+        body: JSON.stringify({
+          leadId: lead.id,
+          listingId: lead.listingId,
+          groupSize: lead.groupSize,
+          date: lead.date,
+          touristName: lead.touristName,
+          touristContact: lead.touristContact,
+          paymentMethod: 'M-Pesa',
+          specialRequests: lead.message
+        })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.booking) return { error: d.error || 'Could not create the booking. The quote may have expired.' };
+      setBookings((prev) => [d.booking, ...prev]);
+      setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: 'Booked' } : l)));
+      return { booking: d.booking };
+    } catch {
+      return { error: 'No connection. Nothing was booked.' };
+    }
+  };
+
   const processPaymentConfirmation = async (
     leadId: number,
     paymentRail: Transaction['paymentRail'],
@@ -1363,6 +1400,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         catalogLoaded,
         paymentsMode,
         commissionRate,
+        paymentGateway,
+        refreshPrivateData: syncAuthenticatedData,
+        ensureBookingForLead,
         apiFetch,
         seedDemoCatalog,
         geoapifyKey,

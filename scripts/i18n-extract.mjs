@@ -55,7 +55,7 @@ const calleeName = (n) => {
   return '';
 };
 
-const serverFiles = ['server.ts', 'server/api.ts', 'server/auth.ts', 'server/media.ts', 'server/guards.ts', 'server/phone.ts'].map((f) => path.resolve(f));
+const serverFiles = ['server.ts', 'server/api.ts', 'server/auth.ts', 'server/media.ts', 'server/guards.ts', 'server/phone.ts', 'server/payments/routes.ts'].map((f) => path.resolve(f));
 for (const file of [...files, ...serverFiles]) {
   SERVER = serverFiles.includes(file);
   const src = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);

@@ -51,6 +51,9 @@ const PlaceDetailModal = lazy(() =>
 const CompareModal = lazy(() =>
   import('./CompareModal').then((m) => ({ default: m.CompareModal }))
 );
+const MobileMoneyCheckout = lazy(() =>
+  import('./MobileMoneyCheckout').then((m) => ({ default: m.MobileMoneyCheckout }))
+);
 const CheckoutModal = lazy(() =>
   import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
 );
@@ -82,6 +85,7 @@ export const TouristView: React.FC = () => {
     activeVoucher,
     selectedDestination,
     checkoutLead,
+    paymentGateway,
     reviewingBooking,
     setHomeCategory,
     language,
@@ -321,7 +325,7 @@ export const TouristView: React.FC = () => {
           {activeVoucher && <BookingVoucherModal />}
           {selectedDestination && <PlaceDetailModal />}
           {isCompareModalOpen && comparedProviderIds.length > 0 && <CompareModal />}
-          {checkoutLead && <CheckoutModal />}
+          {checkoutLead && (paymentGateway !== 'none' ? <MobileMoneyCheckout /> : <CheckoutModal />)}
           {reviewingBooking && <WriteReviewModal />}
         </Suspense>
       </ErrorBoundary>

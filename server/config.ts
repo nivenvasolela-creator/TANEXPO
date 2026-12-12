@@ -116,3 +116,36 @@ export function getSupabaseStorage(): SupabaseStorageConfig | null {
   if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(bucket)) return null;
   return { url: url.origin, serviceKey, bucket };
 }
+
+/**
+ * Which payment company the app talks to.
+ * - none:    legacy demo checkout (PAYMENTS_MODE=simulated only).
+ * - mock:    a built-in fake payment company that behaves like a real one (push to phone, signed
+ *            callback, payouts). For development, tests and demos; never with PAYMENTS_MODE=live.
+ * - azampay: AzamPay (Tanzania). Sandbox unless AZAMPAY_ENV=production.
+ */
+export type PaymentGateway = 'none' | 'mock' | 'azampay';
+export function getPaymentGateway(): PaymentGateway {
+  const raw = (process.env.PAYMENTS_GATEWAY || '').trim().toLowerCase();
+  return raw === 'mock' || raw === 'azampay' ? raw : 'none';
+}
+
+/** Throws at boot if the payment settings would be unsafe. */
+export function assertPaymentConfig(): void {
+  const gw = getPaymentGateway();
+  if (getPaymentsMode() === 'live') {
+    // live + none (the old meaning of "live"): simulated payments are blocked and there is no online checkout.
+    if (gw === 'mock') throw new Error('PAYMENTS_MODE=live cannot use PAYMENTS_GATEWAY=mock (test money)');
+    if (gw === 'azampay' && process.env.AZAMPAY_ENV !== 'production') {
+      throw new Error('PAYMENTS_MODE=live with AzamPay needs AZAMPAY_ENV=production');
+    }
+  }
+  if (gw === 'azampay') {
+    for (const k of ['AZAMPAY_APP_NAME', 'AZAMPAY_CLIENT_ID', 'AZAMPAY_CLIENT_SECRET', 'PAYMENTS_WEBHOOK_TOKEN']) {
+      if (!process.env[k]?.trim()) throw new Error(`PAYMENTS_GATEWAY=azampay needs ${k}`);
+    }
+    if ((process.env.PAYMENTS_WEBHOOK_TOKEN || '').trim().length < 24) {
+      throw new Error('PAYMENTS_WEBHOOK_TOKEN must be at least 24 random characters');
+    }
+  }
+}

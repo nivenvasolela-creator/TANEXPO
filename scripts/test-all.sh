@@ -57,6 +57,7 @@ run_suite whatsapp node scripts/whatsapp-test.mjs
 run_suite media node scripts/media-test.mjs
 run_suite hardening node scripts/hardening-test.mjs
 run_suite money node scripts/money-test.mjs
+PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite run_suite payments node scripts/payments-test.mjs
 
 # Supabase Storage mode starts its own server against a stand-in Storage API.
 if node scripts/storage-test.mjs > "$WORK/storage.log" 2>&1; then
