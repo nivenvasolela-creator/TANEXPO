@@ -55,6 +55,9 @@ export interface GatewayAdapter {
 }
 
 export class PayoutUnsupportedError extends Error {}
+/** The company clearly said no (bad number, refused). Timeouts and network errors are NOT refusals:
+ * the request may have reached the company, so the payment keeps waiting for its callback. */
+export class GatewayRefusedError extends Error {}
 
 export const MOBILE_RAILS = ['M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa'] as const;
 export type MobileRail = (typeof MOBILE_RAILS)[number];
@@ -84,7 +87,7 @@ export function signMockPayload(raw: string): string {
 const mockAdapter: GatewayAdapter = {
   name: 'mock',
   async startCollection(req) {
-    if (req.msisdn.endsWith('000000')) throw new Error('Mock network: this number cannot receive payment requests');
+    if (req.msisdn.endsWith('000000')) throw new GatewayRefusedError('Mock network: this number cannot receive payment requests');
     return { gatewayRef: `MOCK-C-${req.intentId}` };
   },
   async startPayout(req) {
@@ -133,22 +136,34 @@ function azamUrls() {
 let azamToken: { value: string; expiresAt: number } | null = null;
 async function azamAccessToken(): Promise<string> {
   if (azamToken && azamToken.expiresAt > Date.now() + 60_000) return azamToken.value;
-  const res = await fetch(`${azamUrls().auth}/AppRegistration/GenerateToken`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      appName: process.env.AZAMPAY_APP_NAME,
-      clientId: process.env.AZAMPAY_CLIENT_ID,
-      clientSecret: process.env.AZAMPAY_CLIENT_SECRET
-    }),
-    signal: AbortSignal.timeout(15_000)
-  });
-  const body: any = await res.json().catch(() => ({}));
-  const token = body?.data?.accessToken;
-  if (!res.ok || typeof token !== 'string') throw new Error(`AzamPay login failed (${res.status})`);
-  const exp = Date.parse(body?.data?.expire || '');
-  azamToken = { value: token, expiresAt: Number.isFinite(exp) ? exp : Date.now() + 30 * 60_000 };
-  return token;
+  // AzamPay matches the app name exactly, including spaces (a name registered as "TANEXPO " fails
+  // as "TANEXPO"). Hosting dashboards often trim values, so try the name as given, trimmed, and
+  // trimmed + one trailing space.
+  const raw = process.env.AZAMPAY_APP_NAME || '';
+  const names = [...new Set([raw, raw.trim(), `${raw.trim()} `])];
+  let lastStatus = 0;
+  for (const appName of names) {
+    const res = await fetch(`${azamUrls().auth}/AppRegistration/GenerateToken`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        appName,
+        clientId: process.env.AZAMPAY_CLIENT_ID,
+        clientSecret: process.env.AZAMPAY_CLIENT_SECRET
+      }),
+      signal: AbortSignal.timeout(15_000)
+    });
+    lastStatus = res.status;
+    const body: any = await res.json().catch(() => ({}));
+    const token = body?.data?.accessToken;
+    if (res.ok && typeof token === 'string') {
+      const exp = Date.parse(body?.data?.expire || '');
+      azamToken = { value: token, expiresAt: Number.isFinite(exp) ? exp : Date.now() + 30 * 60_000 };
+      return token;
+    }
+    if (res.status !== 423) break; // 423 = wrong details: try the next spelling; anything else: stop
+  }
+  throw new Error(`AzamPay login failed (${lastStatus})`);
 }
 
 /**
@@ -159,6 +174,8 @@ async function azamAccessToken(): Promise<string> {
  */
 let azamPublicKey: { pem: string; fetchedAt: number } | null = null;
 async function azamGetPublicKey(force = false): Promise<string> {
+  const configured = (process.env.AZAMPAY_PUBLIC_KEY || '').replace(/\\n/g, '\n').trim();
+  if (configured) return configured; // a key AzamPay gave you directly wins
   if (!force && azamPublicKey && Date.now() - azamPublicKey.fetchedAt < 24 * 3600_000) return azamPublicKey.pem;
   const token = await azamAccessToken();
   const res = await fetch(`${azamUrls().api}/azampay/v1/public-key?format=Pem`, {
@@ -186,16 +203,27 @@ export function verifyAzamSignature(b: Record<string, unknown>, pem: string): bo
 }
 
 async function azamSignatureOk(b: Record<string, unknown>): Promise<boolean> {
+  const production = process.env.AZAMPAY_ENV === 'production';
   if (typeof b.signature !== 'string' || !b.signature) {
     // Production callbacks must be signed. The sandbox may omit it; the URL token still guards it.
-    return process.env.AZAMPAY_ENV !== 'production';
+    return !production;
   }
+  let pem: string;
   try {
-    if (verifyAzamSignature(b, await azamGetPublicKey())) return true;
-    return verifyAzamSignature(b, await azamGetPublicKey(true));
+    pem = await azamGetPublicKey();
   } catch (err: any) {
-    console.warn(JSON.stringify({ evt: 'azampay_public_key_error', error: String(err?.message || err).slice(0, 200) }));
-    return false; // AzamPay retries callbacks; better late than unverified
+    // Checked 2026-12-12: the sandbox does not serve /azampay/v1/public-key (404). In the sandbox
+    // the secret URL token is then the guard; in production an unverifiable callback is refused
+    // (AzamPay retries callbacks; set AZAMPAY_PUBLIC_KEY if they give you the key directly).
+    console.warn(JSON.stringify({ evt: 'azampay_public_key_unavailable', production, error: String(err?.message || err).slice(0, 200) }));
+    return !production;
+  }
+  if (verifyAzamSignature(b, pem)) return true;
+  if (process.env.AZAMPAY_PUBLIC_KEY) return false;
+  try {
+    return verifyAzamSignature(b, await azamGetPublicKey(true)); // key may have rotated
+  } catch {
+    return false;
   }
 }
 
@@ -218,11 +246,13 @@ const azamAdapter: GatewayAdapter = {
         externalId: req.intentId,
         provider: AZAM_PROVIDER[req.rail]
       }),
-      signal: AbortSignal.timeout(30_000)
+      signal: AbortSignal.timeout(60_000) // the sandbox took 36-38 s per request on 2026-12-12
     });
     const body: any = await res.json().catch(() => ({}));
     if (!res.ok || body?.success !== true) {
-      throw new Error(typeof body?.message === 'string' ? body.message : `AzamPay refused the request (${res.status})`);
+      const msg = typeof body?.message === 'string' ? body.message : `AzamPay refused the request (${res.status})`;
+      // 5xx = AzamPay trouble: the request may still be processed, so do not call it a refusal.
+      throw res.status >= 500 ? new Error(msg) : new GatewayRefusedError(msg);
     }
     return { gatewayRef: String(body?.transactionId || '') };
   },

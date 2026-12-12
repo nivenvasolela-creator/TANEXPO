@@ -1838,4 +1838,5 @@ export const SW: Record<string, string> = {
   "Payment was declined on the phone": "Malipo yalikataliwa kwenye simu",
   "The payment was not approved": "Malipo hayakuidhinishwa",
   "Mobile money takes at most TZS {0} per payment. Ask the operator about paying a deposit.": "Pesa ya simu inapokea hadi TZS {0} kwa malipo moja. Muulize mwendeshaji kuhusu kulipa amana.",
+  "The prompt can take up to a minute to arrive. Keep this screen open.": "Ujumbe unaweza kuchukua hadi dakika moja kufika. Usifunge skrini hii.",
 };

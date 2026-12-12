@@ -3,7 +3,7 @@ import { getDb } from '../db.js';
 import { requireAuth, requireRole, messageLimiter } from '../auth.js';
 import { normalizePhone } from '../phone.js';
 import { getPaymentGateway } from '../config.js';
-import { getGatewayAdapter, MOBILE_RAILS, signMockPayload, webhookTokenMatches, type MobileRail } from './gateways.js';
+import { GatewayRefusedError, getGatewayAdapter, MOBILE_RAILS, signMockPayload, webhookTokenMatches, type MobileRail } from './gateways.js';
 import { applyGatewayEvent, ledgerSummary, newId, publicIntent } from './service.js';
 
 export const paymentsRouter = express.Router();
@@ -103,18 +103,30 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $12)`,
       [id, bookingId, booking.provider_id, user.id, key, adapter.name, rail, msisdn, amount, fee, operatorShare, at]
     );
-    try {
-      const r = await adapter.startCollection({ intentId: id, amountTZS: amount, msisdn, rail });
-      await db.query('UPDATE payment_intents SET gateway_ref = $1, updated_at = $2 WHERE id = $3', [r.gatewayRef, nowIso(), id]);
-    } catch (err: any) {
-      // Technical detail goes to the server log only (no phone number); the traveler gets a plain reason.
-      console.warn(JSON.stringify({ evt: 'payment_start_failed', intent: id, gateway: adapter.name, error: String(err?.message || err).slice(0, 200) }));
-      await db.query(`UPDATE payment_intents SET status = 'failed', failure_reason = $1, updated_at = $2 WHERE id = $3 AND status = 'pending'`, [
-        'The payment company did not accept the request. Check the number and network, or try again in a minute.',
-        nowIso(),
-        id
-      ]);
-    }
+    // AzamPay's sandbox takes ~40 s to accept a request; phones on mobile data give up long before.
+    // So the request runs in the background: answer within a few seconds either way, and the app
+    // shows "Approve on your phone" and polls. Only a clear refusal marks the payment failed.
+    const start = adapter
+      .startCollection({ intentId: id, amountTZS: amount, msisdn, rail })
+      .then(async (r) => {
+        await db.query('UPDATE payment_intents SET gateway_ref = $1, updated_at = $2 WHERE id = $3 AND gateway_ref IS NULL', [
+          r.gatewayRef,
+          nowIso(),
+          id
+        ]);
+      })
+      .catch(async (err: any) => {
+        const refused = err instanceof GatewayRefusedError;
+        // Technical detail goes to the server log only (no phone number); the traveler gets a plain reason.
+        console.warn(JSON.stringify({ evt: 'payment_start_failed', intent: id, gateway: adapter.name, refused, error: String(err?.message || err).slice(0, 200) }));
+        if (!refused) return; // timeout / network: it may still go through; the callback decides
+        await db.query(`UPDATE payment_intents SET status = 'failed', failure_reason = $1, updated_at = $2 WHERE id = $3 AND status = 'pending'`, [
+          'The payment company did not accept the request. Check the number and network, or try again in a minute.',
+          nowIso(),
+          id
+        ]);
+      });
+    await Promise.race([start, new Promise((r) => setTimeout(r, 8000))]);
     const row = (await db.query<any>('SELECT * FROM payment_intents WHERE id = $1', [id])).rows[0];
     res.status(201).json({ intent: publicIntent(row) });
   } catch {

@@ -3,7 +3,10 @@
 Status (2026-12-12): the code is built and tested against a **test payment company** (`mock`).
 The AzamPay connection was checked against AzamPay's official API spec
 (developerdocs.azampay.co.tz, `/tanzania/v1/schema.json`) and its sandbox endpoints answer as
-expected, but it has **not** been run with real sandbox keys yet: nothing real has moved. Do not switch on `PAYMENTS_MODE=live` until the sandbox checklist at the bottom is done.
+expected. With real sandbox keys (2026-12-12): login works, checkout requests are accepted
+(`success: true`, ~36-38 s per request), and a callback in AzamPay's documented format marks the
+booking paid. Not yet seen: a callback sent by AzamPay itself (it goes to the deployed site).
+Nothing real has moved. Do not switch on `PAYMENTS_MODE=live` until the sandbox checklist at the bottom is done.
 
 ## The idea in one picture
 
@@ -46,6 +49,18 @@ saved one yet, the payout waits (`waiting_for_account`) and goes out the moment 
    and the operator's transaction shows Paid. Failed payouts are retried by the scheduler (up to 5 tries).
    With AzamPay, automatic payouts are **off** (`manual`) until AzamPay confirms disbursement or split settlement.
 
+## Sandbox findings (2026-12-12)
+
+- The app name must match exactly, including spaces (TANEXPO's is registered as `"TANEXPO "`).
+  Login tries the name as given, trimmed, and trimmed + one space.
+- The checkout call takes ~36-38 s. It runs in the background: the traveler gets an answer within
+  8 s and sees "Approve on your phone". Only a clear refusal (4xx / `success:false`) marks the
+  payment failed; timeouts keep it waiting for the callback.
+- The portal's "Token" is the `X-API-Key` (`AZAMPAY_API_KEY`).
+- `GET /azampay/v1/public-key` returns 404 on the sandbox. Sandbox callbacks are then guarded by
+  the secret URL token; in production a callback must carry a verifiable signature
+  (`AZAMPAY_PUBLIC_KEY` can hold the key if AzamPay gives it to you directly).
+
 ## Limits
 
 - AzamPay mobile-money checkout accepts at most **5,000,000 TZS per payment**. Larger bookings are
@@ -62,7 +77,8 @@ saved one yet, the payout waits (`waiting_for_account`) and goes out the moment 
 | `MOCK_PAYMENTS_SECRET` | Signs mock callbacks. Random per start if unset. |
 | `AZAMPAY_ENV` | `sandbox` (default) or `production` |
 | `AZAMPAY_APP_NAME`, `AZAMPAY_CLIENT_ID`, `AZAMPAY_CLIENT_SECRET` | From the AzamPay developer portal. Secrets: set them in Northflank, never in git. |
-| `AZAMPAY_API_KEY` | Optional, sent as `X-API-Key` if AzamPay gives you one |
+| `AZAMPAY_API_KEY` | The portal's "Token", sent as `X-API-Key` |
+| `AZAMPAY_PUBLIC_KEY` | Optional PEM key for callback signatures, if AzamPay gives it directly (`\n` allowed) |
 | `PAYMENTS_WEBHOOK_TOKEN` | 24+ random characters; part of the callback URL |
 
 Callback URL to give AzamPay: `https://safarisync.site/api/payments/webhook/azampay/<PAYMENTS_WEBHOOK_TOKEN>`

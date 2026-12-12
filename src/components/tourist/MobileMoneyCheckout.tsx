@@ -311,6 +311,7 @@ export const MobileMoneyCheckout: React.FC = () => {
               <p className="text-sm text-[#5E6B63] dark:text-[#9FB2A6]">
                 {`Check ${intent.msisdnMasked} for the ${intent.rail} prompt and enter your PIN.`}
               </p>
+              <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">The prompt can take up to a minute to arrive. Keep this screen open.</p>
               {paymentGateway === 'mock' && (
                 <div className="flex gap-2 pt-2">
                   <button
