@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PageHeader, DemoPaymentsBadge } from './PageHeader';
 import { 
@@ -13,131 +13,214 @@ import {
   ArrowDownRight,
   ExternalLink
 } from 'lucide-react';
-import { COMMISSION_RATE } from '../../data/initialData';
+
+const MOBILE_RAILS = ['M-Pesa', 'Mixx by Yas', 'Airtel Money', 'HaloPesa'];
+const BANK_RAILS = ['CRDB Bank', 'NMB Bank', 'NBC Bank', 'Other bank'];
+
+type Payout = { rail: string; account: string; accountName: string; updatedAt: string };
 
 export const FinancialsTab: React.FC = () => {
-  const { activeProviderId, transactions, bookings, formatPrice, paymentsMode } = useApp();
-
-  const [selectedDisbursementRail, setSelectedDisbursementRail] = useState<string>('M-Pesa');
-  const [phoneNumber, setPhoneNumber] = useState('+255 754 882 109');
-  const [isSavedNotice, setIsSavedNotice] = useState(false);
+  const { activeProviderId, transactions, bookings, formatPrice, paymentsMode, apiFetch } = useApp();
 
   const pTransactions = transactions.filter((t) => t.providerId === activeProviderId);
-  const pBookings = bookings.filter((b) => b.providerId === activeProviderId);
+  // Money comes from what the server stored on each booking; cancelled trips do not count.
+  const pBookings = bookings.filter((b) => b.providerId === activeProviderId && b.status !== 'Cancelled');
+  const grossRevenue = pBookings.reduce((sum, b) => sum + (b.amountTZS || 0), 0);
+  const totalCommission = pBookings.reduce((sum, b) => sum + (b.commissionTZS || 0), 0);
+  const totalNet = pBookings.reduce((sum, b) => sum + (b.netPayoutTZS || 0), 0);
+  const feePct = grossRevenue > 0 ? Math.round((totalCommission / grossRevenue) * 1000) / 10 : null;
 
-  const grossRevenue = pBookings.reduce((sum, b) => sum + b.amountTZS, 0);
-  const totalCommission = Math.round(grossRevenue * COMMISSION_RATE);
-  const totalNet = grossRevenue - totalCommission;
+  const [payout, setPayout] = useState<Payout | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [rail, setRail] = useState('M-Pesa');
+  const [account, setAccount] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [password, setPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState(false);
+  const isMobileRail = MOBILE_RAILS.includes(rail);
 
-  const handleSavePayoutSettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSavedNotice(true);
-    setTimeout(() => setIsSavedNotice(false), 3000);
+  useEffect(() => {
+    let alive = true;
+    setLoaded(false);
+    apiFetch(`/api/providers/${activeProviderId}/payout-settings`, {}, { redirectOn401: false })
+      .then((r) => (r.ok ? r.json() : { payout: null }))
+      .then((d) => {
+        if (!alive) return;
+        setPayout(d.payout || null);
+        setEditing(!d.payout);
+        setLoaded(true);
+      })
+      .catch(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, [activeProviderId, apiFetch]);
+
+  const startEdit = () => {
+    setRail(payout?.rail || 'M-Pesa');
+    setAccount(payout?.account || '');
+    setAccountName(payout?.accountName || '');
+    setPassword('');
+    setError('');
+    setEditing(true);
   };
 
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      const r = await apiFetch(`/api/providers/${activeProviderId}/payout-settings`, {
+        method: 'PUT',
+        body: JSON.stringify({ rail, account, accountName, password })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setError(d.error || 'Could not save. Try again.');
+        return;
+      }
+      setPayout(d.payout);
+      setEditing(false);
+      setPassword('');
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 3000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const card = 'bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A]';
+  const muted = 'text-[#6B7A72] dark:text-[#8DA195]';
+  const strong = 'text-[#284435] dark:text-[#EDF3EF]';
+  const input =
+    'w-full px-3.5 py-3 text-[15px] rounded-2xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435]';
+  const maskedAccount = (a: string) => (a.length > 4 ? `•••• ${a.slice(-4)}` : a);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="Financials"
         hint="What you earn, the TANEXPO fee and payouts."
         badge={paymentsMode === 'simulated' ? <DemoPaymentsBadge /> : undefined}
       />
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-[#152019] p-5 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-1 transition-colors">
-          <span className="text-xs text-[#6B7A72] dark:text-[#8DA195] font-semibold uppercase tracking-wider block">
-            Total Gross Bookings
-          </span>
-          <span className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF] block truncate">
-            {formatPrice(grossRevenue, false)}
-          </span>
-          <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-            Total value of client trips
-          </span>
+      {/* Three numbers, all from the amounts stored on your bookings */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`${card} p-4`}>
+          <span className={`block text-[13px] ${muted}`}>Trip value</span>
+          <span className={`block mt-1 font-serif text-xl font-bold truncate ${strong}`}>{formatPrice(grossRevenue, false)}</span>
+          <span className={`block text-xs ${muted}`}>{pBookings.length} {pBookings.length === 1 ? 'booking' : 'bookings'}</span>
         </div>
-
-        <div className="bg-white dark:bg-[#152019] p-5 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-1 transition-colors">
-          <span className="text-xs text-[#6B7A72] dark:text-[#8DA195] font-semibold uppercase tracking-wider block">
-            TANEXPO Fee (15%)
-          </span>
-          <span className="font-serif text-2xl font-bold text-[#D97843] block truncate">
-            {formatPrice(totalCommission, false)}
-          </span>
-          <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-            Licensed partner, platform & marketing support
-          </span>
+        <div className={`${card} p-4`}>
+          <span className={`block text-[13px] ${muted}`}>{feePct !== null ? `TANEXPO fee (${feePct}%)` : 'TANEXPO fee'}</span>
+          <span className="block mt-1 font-serif text-xl font-bold truncate text-[#D97843]">{formatPrice(totalCommission, false)}</span>
         </div>
-
-        <div className="bg-white dark:bg-[#152019] p-5 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-1 transition-colors">
-          <span className="text-xs text-[#6B7A72] dark:text-[#8DA195] font-semibold uppercase tracking-wider block">
-            Total Net Operator Payouts (85%)
-          </span>
-          <span className="font-serif text-2xl font-bold text-emerald-800 dark:text-emerald-400 block truncate">
-            {formatPrice(totalNet, false)}
-          </span>
-          <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
-            Disbursed upon trip departure
-          </span>
+        <div className={`${card} p-4`}>
+          <span className={`block text-[13px] ${muted}`}>You receive</span>
+          <span className="block mt-1 font-serif text-xl font-bold truncate text-emerald-800 dark:text-emerald-400">{formatPrice(totalNet, false)}</span>
         </div>
       </div>
+      {paymentsMode === 'simulated' && (
+        <p className={`-mt-3 px-1 text-xs ${muted}`}>Payments are in demo mode. Amounts are test figures.</p>
+      )}
 
-      {/* Payout Rail Setup */}
-      <div className="bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-4 transition-colors">
-        <div className="flex items-center justify-between border-b border-[#F0EBE0] dark:border-[#23352A] pb-3">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-[#284435] dark:text-[#EDF3EF]">
-              Disbursement Settlement Channel
-            </h3>
-            <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">
-              Choose how you want your funds disbursed once traveler departure is confirmed.
-            </p>
-          </div>
-          {isSavedNotice && (
-            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
-              ✓ Saved!
+      {/* Where we send your money */}
+      <section className={`${card} p-5 space-y-4`}>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className={`font-serif text-lg font-bold ${strong}`}>Payout account</h3>
+          {savedNotice && (
+            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+              <CheckCircle2 className="w-4 h-4" />
+              Saved
             </span>
           )}
         </div>
 
-        <form onSubmit={handleSavePayoutSettings} className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF]">Payment Rail</label>
-            <select
-              value={selectedDisbursementRail}
-              onChange={(e) => setSelectedDisbursementRail(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden"
-            >
-              <option value="M-Pesa">Vodacom M-Pesa (Instant Mobile Money)</option>
-              <option value="Tigo Pesa">Tigo Pesa (Instant Mobile Money)</option>
-              <option value="Airtel Money">Airtel Money (Instant)</option>
-              <option value="CRDB Bank">CRDB Bank (Direct Bank Transfer)</option>
-              <option value="NMB Bank">NMB Bank (Direct Bank Transfer)</option>
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF]">Account / Phone Number</label>
-            <input
-              type="text"
-              required
-              value={phoneNumber}
-              onChange={(e) => setPhoneNumber(e.target.value)}
-              placeholder="+255 7XX XXX XXX or Account Number"
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden"
-            />
-          </div>
-
-          <div className="flex items-end">
+        {!loaded ? (
+          <p className={`text-[13px] ${muted}`}>Loading...</p>
+        ) : !editing && payout ? (
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-11 h-11 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] flex items-center justify-center shrink-0">
+                {MOBILE_RAILS.includes(payout.rail) ? <Smartphone className="w-5 h-5 text-[#284435] dark:text-emerald-400" /> : <Building2 className="w-5 h-5 text-[#284435] dark:text-emerald-400" />}
+              </span>
+              <span className="min-w-0">
+                <span className={`block text-[15px] font-bold ${strong}`} data-no-translate>{payout.rail} · {maskedAccount(payout.account)}</span>
+                <span className={`block text-[13px] truncate ${muted}`} data-no-translate>{payout.accountName}</span>
+              </span>
+            </div>
             <button
-              type="submit"
-              className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] dark:hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-colors shadow-xs"
+              type="button"
+              onClick={startEdit}
+              className="min-h-[44px] px-4 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] text-[14px] font-bold text-[#284435] dark:text-[#EDF3EF] cursor-pointer"
             >
-              Update Settlement Rails
+              Change
             </button>
           </div>
-        </form>
-      </div>
+        ) : (
+          <form onSubmit={handleSave} className="space-y-3">
+            <p className={`text-[13px] ${muted}`}>Where TANEXPO sends your money after a trip starts.</p>
+            <div className="space-y-1">
+              <label htmlFor="payout-rail" className={`text-[13px] font-bold ${strong}`}>Mobile money or bank</label>
+              <select id="payout-rail" value={rail} onChange={(e) => { setRail(e.target.value); setAccount(''); }} className={input}>
+                <optgroup label="Mobile money">
+                  {MOBILE_RAILS.map((r) => <option key={r} value={r}>{r}</option>)}
+                </optgroup>
+                <optgroup label="Bank">
+                  {BANK_RAILS.map((r) => <option key={r} value={r}>{r}</option>)}
+                </optgroup>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="payout-account" className={`text-[13px] font-bold ${strong}`}>{isMobileRail ? 'Mobile money number' : 'Account number'}</label>
+              <input
+                id="payout-account"
+                required
+                inputMode={isMobileRail ? 'tel' : 'numeric'}
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                placeholder={isMobileRail ? '0754 123 456' : 'Account number'}
+                className={input}
+              />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="payout-name" className={`text-[13px] font-bold ${strong}`}>Name on the account</label>
+              <input id="payout-name" required value={accountName} onChange={(e) => setAccountName(e.target.value)} className={input} />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="payout-password" className={`text-[13px] font-bold ${strong}`}>Your TANEXPO password</label>
+              <input
+                id="payout-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={input}
+              />
+              <p className={`text-xs ${muted}`}>Needed so nobody else can change where your money goes.</p>
+            </div>
+            {error && <p role="alert" className="text-[13px] font-semibold text-red-700 dark:text-red-400">{error}</p>}
+            <div className="flex gap-2">
+              {payout && (
+                <button type="button" onClick={() => setEditing(false)} className="min-h-[48px] px-4 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] text-[14px] font-bold text-[#284435] dark:text-[#EDF3EF] cursor-pointer">
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 min-h-[48px] px-4 rounded-2xl bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] text-white text-[14px] font-bold cursor-pointer disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save payout account'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
       {/* Transaction Ledger Table */}
       <div className="bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs overflow-hidden transition-colors">
@@ -147,7 +230,7 @@ export const FinancialsTab: React.FC = () => {
               Disbursement & Settlement Ledger
             </h3>
             <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">
-              Itemized record of client bookings, 15% platform commissions, and net payouts
+              Each booking with the TANEXPO fee and what you receive
             </p>
           </div>
           <span className="text-xs text-[#6B7A72] dark:text-[#8DA195] font-semibold">
@@ -167,7 +250,7 @@ export const FinancialsTab: React.FC = () => {
                   <th className="py-3 px-4">Ref / Tx ID</th>
                   <th className="py-3 px-4">Traveler</th>
                   <th className="py-3 px-4">Gross Amount</th>
-                  <th className="py-3 px-4">Platform Fee (15%)</th>
+                  <th className="py-3 px-4">TANEXPO fee</th>
                   <th className="py-3 px-4">Net Payout</th>
                   <th className="py-3 px-4">Rail</th>
                   <th className="py-3 px-4">Status</th>

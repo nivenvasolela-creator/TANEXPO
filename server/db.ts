@@ -362,6 +362,76 @@ async function initSchemaAndSeed(database: DbQueryable) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS provider_payout_settings (
+      provider_id INTEGER PRIMARY KEY,
+      rail TEXT NOT NULL,
+      account TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Payments: one row per "please pay" request sent to a traveler's phone
+    CREATE TABLE IF NOT EXISTS payment_intents (
+      id TEXT PRIMARY KEY,
+      booking_id INTEGER NOT NULL,
+      provider_id INTEGER NOT NULL,
+      payer_user_id TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,
+      gateway TEXT NOT NULL,
+      rail TEXT NOT NULL,
+      msisdn TEXT NOT NULL,
+      amount_tzs BIGINT NOT NULL,
+      fee_tzs BIGINT NOT NULL,
+      operator_tzs BIGINT NOT NULL,
+      status TEXT NOT NULL,
+      gateway_ref TEXT,
+      failure_reason TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (payer_user_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS payment_intents_booking_idx ON payment_intents (booking_id);
+
+    -- Every callback from the payment company, stored once (duplicates are ignored)
+    CREATE TABLE IF NOT EXISTS payment_webhook_events (
+      event_key TEXT PRIMARY KEY,
+      gateway TEXT NOT NULL,
+      payload JSONB NOT NULL,
+      result TEXT NOT NULL,
+      received_at TEXT NOT NULL
+    );
+
+    -- Double-entry money records: every journal's debits equal its credits
+    CREATE TABLE IF NOT EXISTS ledger_entries (
+      id SERIAL PRIMARY KEY,
+      journal_id TEXT NOT NULL,
+      line_no INTEGER NOT NULL,
+      account TEXT NOT NULL,
+      debit_tzs BIGINT NOT NULL DEFAULT 0,
+      credit_tzs BIGINT NOT NULL DEFAULT 0,
+      memo TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (journal_id, line_no)
+    );
+
+    -- The operator's share, sent to their payout account
+    CREATE TABLE IF NOT EXISTS payouts (
+      id TEXT PRIMARY KEY,
+      payment_intent_id TEXT UNIQUE NOT NULL,
+      booking_id INTEGER NOT NULL,
+      provider_id INTEGER NOT NULL,
+      amount_tzs BIGINT NOT NULL,
+      rail TEXT,
+      account TEXT,
+      account_name TEXT,
+      status TEXT NOT NULL,
+      gateway_ref TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS notification_log (
       id TEXT PRIMARY KEY,
       notification_key TEXT UNIQUE NOT NULL,

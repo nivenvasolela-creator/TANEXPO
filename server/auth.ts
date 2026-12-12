@@ -235,7 +235,7 @@ export const apiRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   // Meta's webhook is verified by signature and can burst; it has its own sender limits.
-  skip: (req: Request) => req.path.startsWith('/whatsapp/webhook'),
+  skip: (req: Request) => req.path.startsWith('/whatsapp/webhook') || req.path.startsWith('/payments/webhook'),
   message: { error: 'Too many requests. Please slow down and try again in a minute.' }
 });
 

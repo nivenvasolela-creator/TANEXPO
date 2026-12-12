@@ -233,6 +233,8 @@ export interface Booking {
   specialRequests?: string;
   paymentMethod?: string;
   hasReview?: boolean;
+  /** Set when online payments are on: 'awaiting_payment' until the payment company confirms. */
+  paymentStatus?: 'awaiting_payment' | 'paid';
 }
 
 export interface Review {
@@ -255,7 +257,7 @@ export interface Transaction {
   grossTZS: number;
   platformFeeTZS: number;
   netTZS: number;
-  paymentRail: 'M-Pesa' | 'Tigo Pesa' | 'Airtel Money' | 'CRDB Bank' | 'NMB Bank';
+  paymentRail: 'M-Pesa' | 'Tigo Pesa' | 'Mixx by Yas' | 'Airtel Money' | 'HaloPesa' | 'CRDB Bank' | 'NMB Bank';
   status: 'Paid' | 'Processing';
   payoutRef: string;
   date: string;
