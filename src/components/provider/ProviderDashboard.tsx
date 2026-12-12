@@ -203,32 +203,20 @@ export const ProviderDashboard: React.FC = () => {
         }}
       />
       <div className={`push-page ${isMobileOpen ? 'is-pushed' : ''}`} aria-hidden={isMobileOpen || undefined}>
-      {/* Mobile Top Header for Sidebar Toggle */}
-      <div className="lg:hidden mb-4 flex items-center justify-between bg-white dark:bg-[#152019] p-3.5 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] shadow-2xs transition-colors">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsMobileOpen(!isMobileOpen)}
-            className="p-2 rounded-xl bg-[#FAF7F2] dark:bg-[#101914] text-[#284435] dark:text-[#EDF3EF] hover:bg-[#EAE2D2] dark:hover:bg-[#1A2820] cursor-pointer transition-colors"
-            aria-label="Toggle provider menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div>
-            <span className="text-[10px] uppercase font-bold text-[#6B7A72] dark:text-[#8DA195] block leading-none">Operator OS</span>
-            <span className="font-serif font-bold text-sm text-[#284435] dark:text-[#EDF3EF]">{provider.name}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF] bg-[#FAF7F2] dark:bg-[#101914] px-2.5 py-1 rounded-lg border border-[#E8DFC9] dark:border-[#23352A]">
-            {tabs.find(t => t.id === providerTab)?.label}
+      {/* Phones: one quiet row with the menu and the business name (the tab bar shows where you are) */}
+      <div className="lg:hidden mb-4 flex items-center gap-2.5 px-1">
+        <button
+          onClick={() => setIsMobileOpen(!isMobileOpen)}
+          className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF] flex items-center justify-center cursor-pointer"
+          aria-label="Toggle provider menu"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        {providerTab !== 'overview' && (
+          <span className="min-w-0 text-[13px] font-semibold text-[#6B7A72] dark:text-[#8DA195] truncate" data-no-translate>
+            {provider.name}
           </span>
-          {newLeadsCount > 0 && (
-            <span className="text-xs px-2 py-0.5 rounded-full bg-[#E8B94A] text-[#1E332A] font-bold">
-              {newLeadsCount} new
-            </span>
-          )}
-        </div>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row items-start gap-6">

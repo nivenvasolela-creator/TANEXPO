@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PageHeader } from './PageHeader';
 import { Star, MessageSquare, Send, CheckCircle2, CornerDownRight } from 'lucide-react';
 
 export const ReviewsTab: React.FC = () => {
@@ -19,19 +20,11 @@ export const ReviewsTab: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
-        <div>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-[#D97843] block">
-            Reputation & Feedback
-          </span>
-          <h2 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-            Traveler Reviews ({providerReviews.length})
-          </h2>
-          <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Verified traveler feedback from completed safari, mountain, and ocean expeditions.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Reviews"
+        count={providerReviews.length}
+        hint="From travelers who finished a trip with you."
+      />
 
       {providerReviews.length === 0 ? (
         <div className="bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] p-12 text-center max-w-md mx-auto space-y-3 transition-colors">

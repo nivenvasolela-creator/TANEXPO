@@ -17,9 +17,22 @@ import {
   MessageCircle,
   ChevronDown,
   ChevronUp,
-  MapPin
+  MapPin,
+  Search,
+  MoreHorizontal
 } from 'lucide-react';
 import { MessageThread } from '../shared/MessageThread';
+import { PageHeader } from './PageHeader';
+
+type StageKey = 'open' | 'new' | 'contacted' | 'quoted' | 'booked' | 'lost';
+const STAGES: { key: StageKey; label: string; match: (s: LeadStatus) => boolean }[] = [
+  { key: 'open', label: 'Open', match: (s) => s !== 'Booked' && s !== 'Lost' },
+  { key: 'new', label: 'New', match: (s) => s === 'New' },
+  { key: 'contacted', label: 'Contacted', match: (s) => s === 'Contacted' },
+  { key: 'quoted', label: 'Quote sent', match: (s) => s === 'Negotiating' },
+  { key: 'booked', label: 'Booked', match: (s) => s === 'Booked' },
+  { key: 'lost', label: 'Closed', match: (s) => s === 'Lost' }
+];
 
 export const LeadsPipelineTab: React.FC = () => {
   const { 
@@ -35,16 +48,12 @@ export const LeadsPipelineTab: React.FC = () => {
   const [filterSearch, setFilterSearch] = useState('');
   const [openChatLeadId, setOpenChatLeadId] = useState<number | null>(null);
   const [operatorReply, setOperatorReply] = useState<Record<number, string>>({});
+  const [stage, setStage] = useState<StageKey>('open');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [moreOpenId, setMoreOpenId] = useState<number | null>(null);
 
   const pLeads = leads.filter((l) => l.providerId === activeProviderId);
 
-  const columns: { status: LeadStatus; label: string; color: string; desc: string }[] = [
-    { status: 'New', label: 'New Inquiries', color: 'border-blue-300 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 text-blue-900 dark:text-blue-300', desc: 'Awaiting operator review' },
-    { status: 'Contacted', label: 'Contacted', color: 'border-amber-300 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 text-amber-900 dark:text-amber-300', desc: 'Outreach made / Dates checked' },
-    { status: 'Negotiating', label: 'Quote Sent', color: 'border-[#D97843]/50 dark:border-[#D97843]/30 bg-[#D97843]/5 dark:bg-[#D97843]/10 text-[#D97843]', desc: 'Custom TZS quote sent' },
-    { status: 'Booked', label: 'Confirmed Booked', color: 'border-emerald-400 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-300', desc: 'Deposit confirmed & secured' },
-    { status: 'Lost', label: 'Lost / Closed', color: 'border-zinc-300 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 text-zinc-700 dark:text-zinc-400', desc: 'Declined or expired' }
-  ];
 
   const filteredLeads = pLeads.filter((l) => {
     if (!filterSearch) return true;
@@ -62,225 +71,235 @@ export const LeadsPipelineTab: React.FC = () => {
     setOperatorReply((prev) => ({ ...prev, [leadId]: '' }));
   };
 
+  const stageCount = (k: StageKey) => filteredLeads.filter((l) => STAGES.find((x) => x.key === k)!.match(l.status)).length;
+  const shown = filteredLeads
+    .filter((l) => STAGES.find((x) => x.key === stage)!.match(l.status))
+    .sort((a, b) => (a.status === 'New' ? 0 : 1) - (b.status === 'New' ? 0 : 1) || b.id - a.id);
+
+  const muted = 'text-[#6B7A72] dark:text-[#8DA195]';
+  const strong = 'text-[#284435] dark:text-[#EDF3EF]';
+  const stageLabel: Record<LeadStatus, string> = {
+    New: 'New', Contacted: 'Contacted', Negotiating: 'Quote sent', Booked: 'Booked', Lost: 'Closed'
+  };
+  const stageTone: Record<LeadStatus, string> = {
+    New: 'bg-[#FAF0E9] text-[#C26735] dark:bg-[#342217] dark:text-[#F0A274]',
+    Contacted: 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+    Negotiating: 'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300',
+    Booked: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
+    Lost: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400'
+  };
+
   return (
-    <div className="space-y-6">
-      {/* CRM Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-5 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
-        <div>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-[#D97843] block">
-            Lead CRM Pipeline
-          </span>
-          <h2 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-            Booking Funnel & Inquiries ({pLeads.length})
-          </h2>
-          <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Manage tourist inquiries, advance pipeline stages, chat to clarify requirements, and send official custom TZS quotes.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <PageHeader
+        title="Leads"
+        count={pLeads.length}
+        hint="Reply fast: quick replies win more trips."
+        action={
+          <button
+            type="button"
+            onClick={() => setSearchOpen((v) => !v)}
+            aria-label="Search leads"
+            aria-expanded={searchOpen}
+            className={`w-11 h-11 rounded-full flex items-center justify-center border cursor-pointer ${searchOpen || filterSearch ? 'bg-[#284435] text-white border-[#284435]' : 'bg-white dark:bg-[#152019] border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF]'}`}
+          >
+            <Search className="w-[18px] h-[18px]" />
+          </button>
+        }
+      />
 
-        <div className="w-full sm:w-auto flex items-center gap-3">
-          <input
-            type="text"
-            value={filterSearch}
-            onChange={(e) => setFilterSearch(e.target.value)}
-            placeholder="Search traveler or tour..."
-            className="px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-[#FAF7F2] dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden w-full sm:w-64"
-          />
-        </div>
-      </div>
+      {(searchOpen || filterSearch) && (
+        <input
+          type="search"
+          autoFocus
+          value={filterSearch}
+          onChange={(e) => setFilterSearch(e.target.value)}
+          placeholder="Search traveler or tour..."
+          className="w-full px-4 py-3 text-[15px] rounded-2xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden focus:border-[#284435]"
+        />
+      )}
 
-      {/* Kanban Board Container: horizontal snap-scroll on mobile/tablet, 5-column grid on desktop */}
-      <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory lg:snap-none pb-3 min-h-[520px] items-start">
-        {columns.map((col) => {
-          const colLeads = filteredLeads.filter((l) => l.status === col.status);
-
+      {/* Stage filter */}
+      <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1 pb-1" data-no-swipe>
+        {STAGES.map((st) => {
+          const n = stageCount(st.key);
+          const active = stage === st.key;
           return (
-            <div
-              key={col.status}
-              className={`w-[84vw] sm:w-[320px] 2xl:w-[340px] shrink-0 snap-start rounded-2xl border ${col.color} p-3 flex flex-col gap-3 min-h-[460px] shadow-xs`}
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setStage(st.key)}
+              aria-pressed={active}
+              className={`shrink-0 min-h-[40px] px-3.5 rounded-full text-[13px] font-semibold border cursor-pointer transition-colors ${
+                active
+                  ? 'bg-[#284435] dark:bg-emerald-800 text-white border-transparent'
+                  : 'bg-white dark:bg-[#152019] text-[#284435] dark:text-[#EDF3EF] border-[#E8DFC9] dark:border-[#23352A]'
+              }`}
             >
-              {/* Column Header */}
-              <div className="flex items-center justify-between pb-2 border-b border-black/5 dark:border-white/10">
-                <div>
-                  <h4 className="font-serif font-bold text-xs">{col.label}</h4>
-                  <span className="text-[10px] opacity-75 block">{col.desc}</span>
-                </div>
-                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white dark:bg-[#152019] text-[#1F2A24] dark:text-[#EDF3EF] shadow-xs">
-                  {colLeads.length}
-                </span>
-              </div>
-
-              {/* Column Cards */}
-              <div className="space-y-3 flex-1">
-                {colLeads.length === 0 ? (
-                  <div className="p-6 text-center text-xs opacity-50 italic">
-                    No leads in this stage
-                  </div>
-                ) : (
-                  colLeads.map((lead) => {
-                    const isChatOpen = openChatLeadId === lead.id;
-
-                    return (
-                      <div
-                        key={lead.id}
-                        className="bg-white dark:bg-[#152019] rounded-xl p-3.5 border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-2.5 text-xs text-[#1F2A24] dark:text-[#EDF3EF] hover:border-[#284435] dark:hover:border-emerald-600 transition-all"
-                      >
-                        {/* Lead Title & Traveler */}
-                        <div>
-                          <div className="flex items-center justify-between gap-1 mb-1">
-                            <span className="font-serif font-bold text-sm text-[#284435] dark:text-[#EDF3EF] truncate">
-                              {lead.touristName}
-                            </span>
-                            {lead.status === 'New' && (
-                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" title="New inquiry" />
-                            )}
-                          </div>
-                          <p className="text-[11px] font-medium text-[#D97843] truncate">
-                            {lead.listingTitle}
-                          </p>
-                          {lead.sourceChannel === 'whatsapp_forward' && (
-                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                              Forwarded from WhatsApp
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Details row: Date, Travelers, Budget */}
-                        <div className="space-y-1 text-[11px] text-[#4D5E55] dark:text-[#B5C5BC] bg-[#FAF7F2] dark:bg-[#101914] p-2 rounded-lg border border-[#F0EBE0] dark:border-[#23352A]">
-                          <div className="flex items-center gap-1.5">
-                            <Calendar className="w-3 h-3 text-[#D97843]" />
-                            <span>Date: <strong>{lead.date}</strong></span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <Users className="w-3 h-3 text-[#284435] dark:text-emerald-400" />
-                            <span>Group: <strong>{lead.groupSize} Guests</strong></span>
-                          </div>
-                          {lead.touristContact && (
-                            <div className="flex items-center gap-1.5">
-                              <Phone className="w-3 h-3 text-[#6B7A72] dark:text-[#8DA195]" />
-                              <span className="truncate">{lead.touristContact}</span>
-                            </div>
-                          )}
-                          {lead.budgetTZS && (
-                            <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-400">
-                              <DollarSign className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
-                              <span>Target: <strong>{lead.budgetTZS}</strong></span>
-                            </div>
-                          )}
-                          {lead.pickupLocation && (
-                            <div className="flex items-center gap-1.5">
-                              <MapPin className="w-3 h-3 text-[#D97843]" />
-                              <span className="truncate">Pickup: <strong>{lead.pickupLocation}</strong></span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Custom note from traveler */}
-                        {lead.message && (
-                          <p className="text-[11px] text-[#4D5E55] dark:text-[#B5C5BC] italic line-clamp-2 bg-white/70 dark:bg-[#101914]/70 p-1.5 rounded-sm">
-                            "{lead.message}"
-                          </p>
-                        )}
-
-                        {/* Quote indicator if exists */}
-                        {lead.quote && (
-                          <div className="p-2 bg-[#FFF9F3] dark:bg-[#20150d] border border-[#D97843]/30 rounded-lg text-[11px] space-y-0.5">
-                            <span className="font-bold text-[#284435] dark:text-[#EDF3EF] block">
-                              Quote Sent: {formatPrice(lead.quote.total, false)}
-                            </span>
-                            <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195]">
-                              Expires {lead.quote.validUntil}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Chat Messages Drawer Trigger */}
-                        <div className="pt-1 border-t border-[#F0EBE0] dark:border-[#23352A]">
-                          <button
-                            type="button"
-                            onClick={() => setOpenChatLeadId(isChatOpen ? null : lead.id)}
-                            className="w-full min-h-[40px] flex items-center justify-between text-xs font-bold text-[#284435] dark:text-emerald-400 hover:text-[#D97843] py-1 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-1">
-                              <MessageCircle className="w-3 h-3 text-[#D97843]" />
-                              <span>Clarify / Chat ({lead.messages?.length || 0})</span>
-                            </span>
-                            {isChatOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                          </button>
-
-                          {isChatOpen && (
-                            <MessageThread
-                              messages={lead.messages}
-                              viewerRole="provider"
-                              counterpartName={lead.touristName}
-                              draft={operatorReply[lead.id] || ''}
-                              onDraftChange={(val) => setOperatorReply((prev) => ({ ...prev, [lead.id]: val }))}
-                              onSend={() => handleSendOperatorReply(lead.id)}
-                              placeholder="Reply to traveler..."
-                              emptyText="No messages yet. Send a greeting or date confirmation."
-                              inputAriaLabel={`Reply to ${lead.touristName}`}
-                              compact
-                            />
-                          )}
-                          </div>
-
-                          {/* Action Controls */}
-                          <div className="pt-2 border-t border-[#F0EBE0] dark:border-[#23352A] flex flex-wrap items-center gap-1.5">
-                            {lead.status === 'New' && (
-                              <button
-                                type="button"
-                                onClick={() => updateLeadStatus(lead.id, 'Contacted')}
-                                className="flex-1 whitespace-nowrap min-h-[40px] py-1.5 px-3 bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] dark:hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <span>Mark Contacted</span>
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            )}
-
-                            {(lead.status === 'New' || lead.status === 'Contacted' || lead.status === 'Negotiating') && (
-                              <button
-                                type="button"
-                                onClick={() => setQuoteBuilderLead(lead)}
-                                className="flex-1 whitespace-nowrap min-h-[40px] py-1.5 px-3 bg-[#D97843] hover:bg-[#C26735] text-white rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                              >
-                                <Send className="w-3 h-3" />
-                                <span>{lead.quote ? 'Revise Quote' : 'Build Quote'}</span>
-                              </button>
-                            )}
-
-                            {lead.status !== 'Booked' && lead.status !== 'Lost' && (
-                              <button
-                                type="button"
-                                onClick={() => markLeadBookedDirect(lead.id)}
-                                aria-label="Mark as Booked and Confirmed"
-                                className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 rounded-lg border border-emerald-200 dark:border-emerald-800 cursor-pointer transition-colors"
-                                title="Mark as Booked & Confirmed"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-
-                            {lead.status !== 'Lost' && lead.status !== 'Booked' && (
-                              <button
-                                type="button"
-                                onClick={() => updateLeadStatus(lead.id, 'Lost')}
-                                aria-label="Mark as Lost or Cancelled"
-                                className="min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 bg-zinc-50 dark:bg-[#101914] hover:bg-red-50 dark:hover:bg-red-950/40 text-zinc-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 rounded-lg border border-zinc-200 dark:border-[#23352A] cursor-pointer transition-colors"
-                                title="Mark as Lost / Cancelled"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+              {st.label}
+              <span className={`ml-1.5 ${active ? 'text-[#E8B94A]' : 'text-[#8A9790]'}`}>{n}</span>
+            </button>
           );
         })}
       </div>
+
+      {shown.length === 0 ? (
+        <div className={`bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] p-8 text-center text-[13px] ${muted}`}>
+          {filterSearch ? 'No leads match your search.' : stage === 'open' ? 'No open leads. New requests also reach you on WhatsApp.' : 'Nothing here yet.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+          {shown.map((lead) => {
+            const isChatOpen = openChatLeadId === lead.id;
+            const isMoreOpen = moreOpenId === lead.id;
+            const isOpen = lead.status !== 'Booked' && lead.status !== 'Lost';
+            const msgCount = lead.messages?.length || 0;
+            const lastFromTraveler = msgCount > 0 && lead.messages![msgCount - 1].sender === 'tourist';
+
+            return (
+              <article
+                key={lead.id}
+                className="bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] p-4 space-y-3 text-[#1F2A24] dark:text-[#EDF3EF]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className={`font-serif font-bold text-[17px] leading-snug truncate ${strong}`} data-no-translate>{lead.touristName}</h3>
+                    <p className={`text-[13px] truncate ${muted}`} data-no-translate>{lead.listingTitle}</p>
+                  </div>
+                  <span className={`shrink-0 text-xs font-bold px-2.5 py-1 rounded-full ${stageTone[lead.status]}`}>
+                    {stageLabel[lead.status]}
+                  </span>
+                </div>
+
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] ${muted}`}>
+                  <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" />{lead.date}</span>
+                  <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" />{lead.groupSize} {lead.groupSize === 1 ? 'guest' : 'guests'}</span>
+                  {lead.budgetTZS && (
+                    <span className="flex items-center gap-1 text-emerald-800 dark:text-emerald-400 font-semibold" data-no-translate>{lead.budgetTZS}</span>
+                  )}
+                  {lead.sourceChannel === 'whatsapp_forward' && (
+                    <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400"><MessageCircle className="w-3.5 h-3.5" />WhatsApp</span>
+                  )}
+                </div>
+                {lead.pickupLocation && (
+                  <p className={`flex items-center gap-1 text-[13px] ${muted}`}>
+                    <MapPin className="w-3.5 h-3.5 text-[#D97843] shrink-0" />
+                    <span className="truncate">Pickup: <strong className={strong} data-no-translate>{lead.pickupLocation}</strong></span>
+                  </p>
+                )}
+
+                {lead.message && (
+                  <p className="text-[14px] leading-relaxed text-[#4D5E55] dark:text-[#B5C5BC] line-clamp-2" data-no-translate>
+                    “{lead.message}”
+                  </p>
+                )}
+
+                {lead.quote && (
+                  <p className={`text-[13px] ${muted}`}>
+                    Quote sent: <strong className={strong}>{formatPrice(lead.quote.total, false)}</strong> · Expires {lead.quote.validUntil}
+                  </p>
+                )}
+
+                {isChatOpen && (
+                  <MessageThread
+                    messages={lead.messages}
+                    viewerRole="provider"
+                    counterpartName={lead.touristName}
+                    draft={operatorReply[lead.id] || ''}
+                    onDraftChange={(val) => setOperatorReply((prev) => ({ ...prev, [lead.id]: val }))}
+                    onSend={() => handleSendOperatorReply(lead.id)}
+                    placeholder="Reply to traveler..."
+                    emptyText="No messages yet. Send a greeting or date confirmation."
+                    inputAriaLabel={`Reply to ${lead.touristName}`}
+                    compact
+                  />
+                )}
+
+                {/* One main action, chat, and the rest behind "more" */}
+                <div className="flex items-center gap-2 pt-1">
+                  {isOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setQuoteBuilderLead(lead)}
+                      className="flex-1 min-h-[44px] px-3 bg-[#D97843] hover:bg-[#C26735] text-white rounded-2xl text-[14px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" />
+                      <span>{lead.quote ? 'Revise quote' : 'Send quote'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOpenChatLeadId(isChatOpen ? null : lead.id)}
+                    aria-expanded={isChatOpen}
+                    className={`${isOpen ? '' : 'flex-1'} relative min-h-[44px] px-4 rounded-2xl border text-[14px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      isChatOpen
+                        ? 'bg-[#284435] text-white border-transparent'
+                        : 'bg-white dark:bg-[#101914] border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF]'
+                    }`}
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Chat{msgCount ? ` (${msgCount})` : ''}</span>
+                    {lastFromTraveler && !isChatOpen && (
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#D97843]" aria-hidden="true" />
+                    )}
+                  </button>
+                  {isOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setMoreOpenId(isMoreOpen ? null : lead.id)}
+                      aria-label="More actions"
+                      aria-expanded={isMoreOpen}
+                      className="w-11 h-11 shrink-0 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] bg-white dark:bg-[#101914] text-[#284435] dark:text-[#EDF3EF] flex items-center justify-center cursor-pointer"
+                    >
+                      <MoreHorizontal className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+
+                {isOpen && isMoreOpen && (
+                  <div className="grid grid-cols-1 gap-1.5 pt-1">
+                    {lead.status === 'New' && (
+                      <button
+                        type="button"
+                        onClick={() => { updateLeadStatus(lead.id, 'Contacted'); setMoreOpenId(null); }}
+                        className="min-h-[44px] px-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] text-[14px] font-semibold text-[#284435] dark:text-[#EDF3EF] flex items-center gap-2 cursor-pointer"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                        <span>Mark contacted</span>
+                      </button>
+                    )}
+                    {lead.touristContact && (
+                      <a
+                        href={`tel:${lead.touristContact.replace(/[^\d+]/g, '')}`}
+                        className="min-h-[44px] px-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] text-[14px] font-semibold text-[#284435] dark:text-[#EDF3EF] flex items-center gap-2"
+                      >
+                        <Phone className="w-4 h-4" />
+                        <span>Call <span data-no-translate>{lead.touristContact}</span></span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { markLeadBookedDirect(lead.id); setMoreOpenId(null); }}
+                      className="min-h-[44px] px-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-[14px] font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Mark as booked</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { updateLeadStatus(lead.id, 'Lost'); setMoreOpenId(null); }}
+                      className="min-h-[44px] px-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] text-[14px] font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                      <span>Close as lost</span>
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

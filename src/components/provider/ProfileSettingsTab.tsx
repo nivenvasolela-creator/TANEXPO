@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PageHeader } from './PageHeader';
 import { 
   Building2, 
   ShieldCheck, 
@@ -61,26 +62,16 @@ export const ProfileSettingsTab: React.FC = () => {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
-        <div>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-[#D97843] block">
-            Operator Credentials
-          </span>
-          <h2 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-            Profile & Licensing Settings
-          </h2>
-          <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Configure your public profile, TALA licensing details, office headquarters, and dispatch contacts.
-          </p>
-        </div>
-
-        {isSaved && (
-          <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-full border border-emerald-200 dark:border-emerald-800 animate-fade-in">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+      <PageHeader
+        title="Profile & licences"
+        hint="Your public page, TALA licence and contacts."
+        badge={isSaved ? (
+          <span className="flex items-center gap-1 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+            <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Profile Updated!</span>
-          </div>
-        )}
-      </div>
+          </span>
+        ) : undefined}
+      />
 
       <form onSubmit={handleSubmit} className="bg-white dark:bg-[#152019] p-6 sm:p-8 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-5 transition-colors">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

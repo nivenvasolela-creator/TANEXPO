@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import { PageHeader } from './PageHeader';
 import { 
   PackagePlus, 
   Edit3, 
@@ -26,27 +27,20 @@ export const ListingsTab: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
-        <div>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-[#D97843] block">
-            Package Catalog Management
-          </span>
-          <h2 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-            Tour Packages & Itineraries ({providerListings.length})
-          </h2>
-          <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Configure published itineraries, durations, transparent inclusions, and TZS legal rates.
-          </p>
-        </div>
-
-        <button
-          onClick={() => setIsNewListingModalOpen(true)}
-          className="px-5 py-2.5 rounded-xl bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] dark:hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[#E8B94A]" />
-          <span>Add New Package</span>
-        </button>
-      </div>
+      <PageHeader
+        title="Tour packages"
+        count={providerListings.length}
+        hint="What travelers can book, with prices in TZS."
+        action={
+          <button
+            onClick={() => setIsNewListingModalOpen(true)}
+            className="min-h-[44px] px-4 rounded-2xl bg-[#284435] dark:bg-emerald-800 hover:bg-[#1E332A] dark:hover:bg-emerald-700 text-white text-[13px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#E8B94A]" />
+            <span>Add</span>
+          </button>
+        }
+      />
 
       {providerListings.length === 0 ? (
         <div className="bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] p-12 text-center max-w-md mx-auto space-y-3 transition-colors">

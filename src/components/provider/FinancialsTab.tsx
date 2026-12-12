@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PageHeader, DemoPaymentsBadge } from './PageHeader';
 import { 
   Banknote, 
   TrendingUp, 
@@ -36,32 +37,11 @@ export const FinancialsTab: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
-        <div>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-[#D97843] block">
-            Tanzanian Shilling (TZS) Settlement Engine
-          </span>
-          <h2 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-            Financials, Settlements & Payouts
-          </h2>
-          <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Transparent revenue splits, platform commission tracking, and direct mobile money disbursements.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {paymentsMode === 'simulated' && (
-            <span className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
-              Demo payments
-            </span>
-          )}
-          <div className="flex items-center gap-2 bg-[#EAF3EC] dark:bg-emerald-950/40 px-3.5 py-1.5 rounded-xl border border-[#CDE3D4] dark:border-emerald-800 text-xs font-semibold text-[#284435] dark:text-emerald-300">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>BOT 100% TZS Mandate Compliant</span>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title="Financials"
+        hint="What you earn, the TANEXPO fee and payouts."
+        badge={paymentsMode === 'simulated' ? <DemoPaymentsBadge /> : undefined}
+      />
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
