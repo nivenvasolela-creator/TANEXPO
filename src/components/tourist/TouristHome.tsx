@@ -1,6 +1,6 @@
 import { coverPhoto } from '../shared/MediaGallery';
 import { photoProps } from '../../utils/images';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Provider } from '../../types';
 import { Search, Star, ShieldCheck, Heart, ArrowRight, SlidersHorizontal, X, Check } from 'lucide-react';
@@ -10,6 +10,23 @@ import { openSearch } from '../../hooks/uiStores';
  * Home: one search bar, then three calm rows: things to do, places, operators.
  * Everything else (map, laws, account prompts) lives in its own tab or appears when needed.
  */
+/** Paid Sponsored spots (max 2 per activity, verified operators only), loaded once per visit. */
+let sponsoredCache: { providerId: number; slot: string }[] | null = null;
+function useSponsored() {
+  const [list, setList] = useState(sponsoredCache || []);
+  useEffect(() => {
+    if (sponsoredCache) return;
+    fetch('/api/promotions/active')
+      .then((r) => (r.ok ? r.json() : { sponsored: [] }))
+      .then((d) => {
+        sponsoredCache = Array.isArray(d.sponsored) ? d.sponsored : [];
+        setList(sponsoredCache);
+      })
+      .catch(() => {});
+  }, []);
+  return list;
+}
+
 export const TouristHome: React.FC = () => {
   const {
     categories,
@@ -52,7 +69,15 @@ export const TouristHome: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filteredProviders = providers.filter((p) => selectedCategory === 'all' || p.category === selectedCategory);
+  const sponsored = useSponsored();
+  const sponsoredIds = new Set(
+    sponsored.filter((s) => selectedCategory === 'all' || s.slot === selectedCategory).map((s) => s.providerId)
+  );
+  const matching = providers.filter(
+    (p) => selectedCategory === 'all' || p.category === selectedCategory || sponsoredIds.has(p.id)
+  );
+  // Sponsored operators first (clearly labelled), then everyone else in the usual order.
+  const filteredProviders = [...matching.filter((p) => sponsoredIds.has(p.id)), ...matching.filter((p) => !sponsoredIds.has(p.id))];
   const activeCategory = categories.find((c) => c.id === selectedCategory);
   const firstName = !isGuest && currentUser?.name ? currentUser.name.split(' ')[0] : '';
   const places = destinations.filter((d) => d.featuredImage);
@@ -241,6 +266,11 @@ export const TouristHome: React.FC = () => {
                         <img src={cover} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
                       ) : (
                         <img {...photoProps(categoryPhoto(provider), '(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw', [640])} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                      )}
+                      {sponsoredIds.has(provider.id) && (
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-semibold">
+                          Sponsored
+                        </span>
                       )}
                     </span>
                     <span className="block p-4 pb-3">

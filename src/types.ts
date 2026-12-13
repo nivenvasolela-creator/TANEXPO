@@ -238,7 +238,17 @@ export interface Booking {
   paymentMethod?: string;
   hasReview?: boolean;
   /** Set when online payments are on: 'awaiting_payment' until the payment company confirms. */
-  paymentStatus?: 'awaiting_payment' | 'paid';
+  paymentStatus?: 'awaiting_payment' | 'deposit_paid' | 'paid' | 'refunded' | 'partially_refunded';
+  /** Money received so far (a deposit, then the balance) and TANEXPO's fee within it. */
+  paidTZS?: number;
+  paidFeeTZS?: number;
+  /** Commission rate this booking was made with (e.g. 0.08). */
+  commissionRate?: number;
+  cancelledBy?: 'traveler' | 'operator' | 'admin';
+  cancelledAt?: string;
+  refundTZS?: number;
+  refundRule?: string;
+  refundStatus?: 'pending' | 'refunded';
 }
 
 export interface Review {

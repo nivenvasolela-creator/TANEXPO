@@ -150,5 +150,8 @@
  "opacity-0 pointer-events-none",
  "{0}px",
  "{0}-640.webp",
- "{0}-1280.webp"
+ "{0}-1280.webp",
+ "Pro",
+ "Business",
+ "tanexpo-{0}.csv"
 ]

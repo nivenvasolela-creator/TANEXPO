@@ -49,6 +49,8 @@ export const OnboardingFlow: React.FC = () => {
   const [touristName, setTouristName] = useState('');
   const [touristEmailOrPhone, setTouristEmailOrPhone] = useState('');
   const [touristPassword, setTouristPassword] = useState('');
+  const [otpNeeded, setOtpNeeded] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
   const [touristCountry, setTouristCountry] = useState('United States');
   const [touristCurrency, setTouristCurrency] = useState<'TZS' | 'USD'>('USD');
   const [touristLang, setTouristLang] = useState<Language>('en');
@@ -93,9 +95,10 @@ export const OnboardingFlow: React.FC = () => {
         return;
       }
       setIsSubmitting(true);
-      const res = await login(touristEmailOrPhone.trim(), 'tourist', touristPassword);
+      const res = await login(touristEmailOrPhone.trim(), 'tourist', touristPassword, otpNeeded ? otpCode.trim() : undefined);
       setIsSubmitting(false);
       if (!res.ok) {
+        if (res.needsOtp) setOtpNeeded(true);
         setFormError(res.error || 'Invalid credentials');
       }
       return;
@@ -781,6 +784,24 @@ export const OnboardingFlow: React.FC = () => {
                       className="w-full px-3 py-2 bg-white border border-[#D9CEBF] rounded-lg"
                     />
                   </div>
+                  {otpNeeded && (
+                    <div>
+                      <label className="block font-semibold text-[#1C2C24] mb-1">Code from your authenticator app *</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9 ]{6,7}"
+                        maxLength={7}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value)}
+                        placeholder="123456"
+                        required
+                        autoFocus
+                        className="w-full px-3 py-2 bg-white border border-[#D9CEBF] rounded-lg tracking-widest"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

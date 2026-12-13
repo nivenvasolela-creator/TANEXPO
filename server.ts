@@ -3,6 +3,8 @@ import crypto from 'crypto';
 import helmet from 'helmet';
 import path from 'path';
 import { apiRouter } from './server/api.js';
+import { recordError } from './server/errors.js';
+import { installSeo } from './server/seo.js';
 import { getDb } from './server/db.js';
 import { getPaymentsMode, getSupabaseStorage, assertPaymentConfig, getPaymentGateway } from './server/config.js';
 import { bookingIntegrityGuard } from './server/guards.js';
@@ -149,6 +151,13 @@ async function startServer() {
 
   // Overall request limit per connection for the whole API (webhook excluded inside).
   app.use('/api', apiRateLimiter);
+  // Any API answer of 500 or more is kept for the admin's Errors list (and alerted, if set up).
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    res.on('finish', () => {
+      if (res.statusCode >= 500) void recordError('server', `${res.statusCode} on ${req.method} ${req.baseUrl}${req.path}`);
+    });
+    next();
+  });
 
   // Integrity guard BEFORE apiRouter for POST /api/bookings
   app.post('/api/bookings', bookingIntegrityGuard);
@@ -170,6 +179,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    installSeo(app, distPath);
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
@@ -189,6 +199,9 @@ async function startServer() {
         message: err?.message || 'Unhandled server error'
       })
     );
+    if (err?.type !== 'entity.too.large' && !(err?.status >= 400 && err?.status < 500)) {
+      void recordError('server', err?.message || 'Unhandled server error', undefined, `${req.method} ${req.originalUrl.split('?')[0]}`);
+    }
     if (res.headersSent) return;
     if (err?.type === 'entity.too.large') {
       res.status(413).json({ error: 'That file is too large.', requestId });
@@ -202,6 +215,11 @@ async function startServer() {
     startScheduler();
   });
 }
+
+process.on('unhandledRejection', (reason: any) => {
+  console.error('Unhandled promise rejection:', reason?.message || reason);
+  void recordError('server', `Unhandled rejection: ${reason?.message || reason}`);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start TANEXPO server:', err?.message || err);

@@ -37,6 +37,8 @@ export const FinancialsTab: React.FC = () => {
   const [account, setAccount] = useState('');
   const [accountName, setAccountName] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpNeeded, setOtpNeeded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -75,13 +77,15 @@ export const FinancialsTab: React.FC = () => {
     try {
       const r = await apiFetch(`/api/providers/${activeProviderId}/payout-settings`, {
         method: 'PUT',
-        body: JSON.stringify({ rail, account, accountName, password })
+        body: JSON.stringify(otpNeeded ? { rail, account, accountName, password, otp: otp.trim() } : { rail, account, accountName, password })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
+        if (d.needsOtp) setOtpNeeded(true);
         setError(d.error || 'Could not save. Try again.');
         return;
       }
+      setOtp('');
       setPayout(d.payout);
       setEditing(false);
       setPassword('');
@@ -203,6 +207,24 @@ export const FinancialsTab: React.FC = () => {
               />
               <p className={`text-xs ${muted}`}>Needed so nobody else can change where your money goes.</p>
             </div>
+            {otpNeeded && (
+              <div className="space-y-1.5">
+                <label htmlFor="payout-otp" className={`block text-[13px] font-semibold ${strong}`}>
+                  Code from your authenticator app
+                </label>
+                <input
+                  id="payout-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={7}
+                  required
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  className={input}
+                />
+              </div>
+            )}
             {error && <p role="alert" className="text-[13px] font-semibold text-red-700 dark:text-red-400">{error}</p>}
             <div className="flex gap-2">
               {payout && (

@@ -1,3 +1,4 @@
+import { reportError } from '../utils/reportError';
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 
@@ -26,6 +27,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    reportError(error, `${error?.stack || ''}\n${info?.componentStack || ''}`);
     console.error('UI ErrorBoundary caught error:', error?.message || 'unknown error', info?.componentStack ? '(stack omitted)' : '');
   }
 

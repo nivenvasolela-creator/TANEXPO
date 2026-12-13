@@ -1,3 +1,4 @@
+import { ShareButton } from '../shared/ShareButton';
 import { photoProps, PHOTO_SIZES } from '../../utils/images';
 import { PhotoViewer, viewerSources } from '../shared/PhotoViewer';
 import React, { useState } from 'react';
@@ -213,7 +214,13 @@ export const PlaceDetailModal: React.FC = () => {
             </button>
           </div>
 
-          {/* Right: Close Button */}
+          {/* Right: Share + Close */}
+          <div className="flex items-center gap-2 shrink-0">
+          <ShareButton
+            path={`/places/${selectedDestination.id}`}
+            title={selectedDestination.name}
+            className="min-h-[40px] min-w-[40px] rounded-full bg-[#FAF7F2] dark:bg-[#1A2820] hover:bg-[#EDE5D5] dark:hover:bg-[#25392D] text-[#1F2A24] dark:text-[#EDF3EF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          />
           <button
             type="button"
             onClick={() => setSelectedDestination(null)}
@@ -223,6 +230,7 @@ export const PlaceDetailModal: React.FC = () => {
           >
             <X className="w-5 h-5" />
           </button>
+          </div>
         </div>
 
         {/* Modal Body with Retractable Sidebar and Tab Content */}

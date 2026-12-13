@@ -3,6 +3,8 @@ import { CheckCircle2, Loader2, Smartphone, X, AlertTriangle, Ticket } from 'luc
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { Booking } from '../../types';
+import { DEPOSIT_RATE, nextPaymentPart, PayChoice } from '../../utils/billing';
+import { PartnerOffers } from './PartnerOffers';
 
 /**
  * Real mobile-money checkout (PAYMENTS_GATEWAY=mock or azampay).
@@ -22,6 +24,7 @@ interface Intent {
   msisdnMasked: string;
   failureReason?: string;
   gateway: string;
+  part?: string;
 }
 
 const POLL_MS = 3000;
@@ -68,6 +71,7 @@ export const MobileMoneyCheckout: React.FC = () => {
   const [error, setError] = useState('');
   const [intent, setIntent] = useState<Intent | null>(null);
   const [booking, setBooking] = useState<Booking | null>(null);
+  const [choice, setChoice] = useState<PayChoice>('full');
   const keyRef = useRef<string>(newKey());
   const pollRef = useRef<number | null>(null);
   const startedRef = useRef<number>(0);
@@ -92,7 +96,15 @@ export const MobileMoneyCheckout: React.FC = () => {
   if (!checkoutLead) return null;
 
   const existingBooking = bookings.find((b) => b.leadId === checkoutLead.id && b.status !== 'Cancelled');
-  const amountTZS = intent?.amountTZS ?? existingBooking?.amountTZS ?? checkoutLead.quote?.total ?? 0;
+  const totalTZS = existingBooking?.amountTZS ?? checkoutLead.quote?.total ?? 0;
+  const paidSoFar = existingBooking?.paidTZS ?? 0;
+  const canDeposit = paidSoFar === 0 && totalTZS > 0;
+  const part = nextPaymentPart(
+    { amountTZS: totalTZS, commissionTZS: existingBooking?.commissionTZS ?? 0, paidTZS: paidSoFar, paidFeeTZS: existingBooking?.paidFeeTZS ?? 0 },
+    canDeposit ? choice : 'full'
+  );
+  const amountTZS = intent?.amountTZS ?? part?.amountTZS ?? 0;
+  const isBalance = paidSoFar > 0;
 
   const handleResult = (it: Intent) => {
     setIntent(it);
@@ -151,7 +163,7 @@ export const MobileMoneyCheckout: React.FC = () => {
       const res = await apiFetch('/api/payments/intents', {
         method: 'POST',
         headers: { 'Idempotency-Key': keyRef.current },
-        body: JSON.stringify({ bookingId: b.booking.id, rail: network, msisdn })
+        body: JSON.stringify({ bookingId: b.booking.id, rail: network, msisdn, choice: canDeposit ? choice : 'full' })
       });
       const d = await res.json().catch(() => ({}));
       if (res.status === 409 && d.intent) {
@@ -205,7 +217,7 @@ export const MobileMoneyCheckout: React.FC = () => {
     const paid = bookings.find((b) => b.id === (booking?.id ?? intent?.bookingId)) || booking;
     stopPolling();
     setCheckoutLead(null);
-    if (paid) setActiveVoucher({ ...paid, paymentStatus: 'paid' });
+    if (paid) setActiveVoucher(paid);
   };
 
   return (
@@ -238,10 +250,48 @@ export const MobileMoneyCheckout: React.FC = () => {
         </div>
 
         <div className="overflow-y-auto flex-1 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-[#5E6B63] dark:text-[#9FB2A6]">Total to pay</span>
-            <span className="text-2xl font-bold text-[#284435] dark:text-[#EDF3EF] whitespace-nowrap">{formatPrice(amountTZS, false)}</span>
+          <div className="space-y-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-sm text-[#5E6B63] dark:text-[#9FB2A6]">Trip total</span>
+              <span className="text-lg font-bold text-[#284435] dark:text-[#EDF3EF] whitespace-nowrap">{formatPrice(totalTZS, false)}</span>
+            </div>
+            {isBalance && (
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="text-[#5E6B63] dark:text-[#9FB2A6]">Already paid</span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">{formatPrice(paidSoFar, false)}</span>
+              </div>
+            )}
           </div>
+
+          {step === 'details' && canDeposit && (
+            <fieldset>
+              <legend className="text-sm font-semibold text-[#1F2A24] dark:text-[#EDF3EF] mb-2">How much now?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(['full', 'deposit'] as const).map((c) => {
+                  const amt = c === 'full' ? totalTZS : Math.max(1, Math.round(totalTZS * DEPOSIT_RATE));
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setChoice(c)}
+                      aria-pressed={choice === c}
+                      className={`min-h-[56px] rounded-xl border px-2 py-2 text-left cursor-pointer ${
+                        choice === c
+                          ? 'border-[#284435] bg-[#284435] text-white dark:border-[#9FD3B4] dark:bg-[#9FD3B4] dark:text-[#0D1511]'
+                          : 'border-[#E8DFC9] dark:border-[#23352A] bg-white dark:bg-[#152019] text-[#1F2A24] dark:text-[#EDF3EF]'
+                      }`}
+                    >
+                      <span className="block text-xs font-semibold">{c === 'full' ? 'Pay in full' : 'Pay a 30% deposit'}</span>
+                      <span className="block text-sm font-bold whitespace-nowrap">{formatPrice(amt, false)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {choice === 'deposit' && (
+                <p className="text-xs text-[#5E6B63] dark:text-[#9FB2A6] mt-2">Pay the rest from My Requests any time before the trip.</p>
+              )}
+            </fieldset>
+          )}
 
           {paymentGateway === 'mock' && (
             <p className="text-xs rounded-xl px-3 py-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
@@ -293,13 +343,22 @@ export const MobileMoneyCheckout: React.FC = () => {
               <p className="text-xs text-[#5E6B63] dark:text-[#9FB2A6]">
                 You will get a prompt on this phone. Enter your PIN there to approve. TANEXPO never asks for your PIN.
               </p>
+              <details className="text-xs text-[#5E6B63] dark:text-[#9FB2A6]">
+                <summary className="cursor-pointer font-semibold">Cancellation policy</summary>
+                <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                  <li>If the operator cancels: you get everything back.</li>
+                  <li>You cancel 30 or more days before the trip: everything back.</li>
+                  <li>7 to 29 days before: half back.</li>
+                  <li>Less than 7 days before: no refund.</li>
+                </ul>
+              </details>
               <button
                 type="submit"
                 disabled={busy || amountTZS <= 0}
                 className="w-full min-h-[48px] rounded-2xl bg-[#D97843] hover:bg-[#C2672F] disabled:opacity-60 text-white font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Smartphone className="w-5 h-5" />}
-                {busy ? 'Sending request…' : `Pay ${formatPrice(amountTZS, false)}`}
+                {busy ? 'Sending request…' : isBalance ? `Pay balance ${formatPrice(amountTZS, false)}` : `Pay ${formatPrice(amountTZS, false)}`}
               </button>
             </form>
           )}
@@ -336,8 +395,14 @@ export const MobileMoneyCheckout: React.FC = () => {
           {step === 'success' && (
             <div className="text-center space-y-3 py-2">
               <CheckCircle2 className="w-12 h-12 mx-auto text-emerald-600" />
-              <p className="font-semibold text-lg text-[#1F2A24] dark:text-[#EDF3EF]">Payment received</p>
-              <p className="text-sm text-[#5E6B63] dark:text-[#9FB2A6]">Your trip is booked. The operator has been told.</p>
+              <p className="font-semibold text-lg text-[#1F2A24] dark:text-[#EDF3EF]">
+                {intent?.part === 'deposit' ? 'Deposit received' : 'Payment received'}
+              </p>
+              <p className="text-sm text-[#5E6B63] dark:text-[#9FB2A6]">
+                {intent?.part === 'deposit' || intent?.part === 'instalment'
+                  ? 'Your trip is booked. Pay the rest from My Requests before the trip.'
+                  : 'Your trip is booked. The operator has been told.'}
+              </p>
               <button
                 type="button"
                 onClick={viewVoucher}
@@ -345,6 +410,7 @@ export const MobileMoneyCheckout: React.FC = () => {
               >
                 <Ticket className="w-5 h-5" /> View voucher
               </button>
+              <PartnerOffers />
             </div>
           )}
 

@@ -1,5 +1,79 @@
 # TANEXPO launch checklist
 
+## Before real money: the things only you can do (Dec 2026)
+
+The app is built for launch. What is left needs your accounts, your signature or a lawyer. Do them in this order.
+
+### 1. Rotate the five secrets that were pasted in chat (30 minutes, do it today)
+
+These were pasted into chat sessions, so treat them as known to others. Make a new one of each, put it in Northflank (service > Environment), then delete the old one.
+
+- [ ] Supabase database password: Supabase > Project `tanexpo` > Settings > Database > Reset password. Update `DATABASE_URL` in Northflank.
+- [ ] Supabase secret key: Settings > API keys > create a new secret key, update `SUPABASE_SERVICE_ROLE_KEY`, then revoke the old key.
+- [ ] Admin password: change `ADMIN_SEED_PASSWORD` in Northflank. On restart the old admin password stops working and admin sessions are signed out.
+- [ ] AzamPay client secret and API token: AzamPay developer portal > your app > regenerate. Update `AZAMPAY_CLIENT_SECRET` and `AZAMPAY_API_KEY`.
+- [ ] Callback link token: set a new random `PAYMENTS_WEBHOOK_TOKEN` (32+ characters) and give AzamPay the new callback URL (see `docs/PAYMENTS.md`).
+
+Then turn on **two-step login** for the admin account: account menu > Money desk > Security.
+
+### 2. Set the new prices in Northflank (5 minutes)
+
+- [ ] `COMMISSION_RATE=0.12` (or delete the variable: 12% is now the default). If it still says `0.15`, operators on the Free plan pay 15%.
+- [ ] `FOUNDING_AUTO_SLOTS=20`: the first 20 operators to sign up get 8% for 12 months automatically. Set `0` to choose by hand in Money desk > Commission deals.
+- [ ] Optional `PUBLIC_BASE_URL=https://safarisync.site` so shared links and the sitemap always use the main domain.
+- [ ] Optional `ALERT_WEBHOOK_URL`: a Slack or Discord "incoming webhook" URL. Crashes and errors on users' phones are then sent there (at most one message per kind of error every 10 minutes). Without it, errors are still listed in Money desk > Errors.
+
+### 3. Hosting that does not fall asleep (half a day, about USD 30-45/month)
+
+The free Northflank sandbox (256 MB, US region) and free Supabase (pauses after a week idle, no point-in-time backups) are fine for demos, not for holding travelers' money.
+
+- [ ] Move the app to a paid plan in an EU region close to Tanzania (Northflank paid, Render Starter in Frankfurt, or Fly.io in Johannesburg). Keep one instance (see CLAUDE.md, rate limiters are in memory).
+- [ ] Supabase Pro (USD 25/month): no pausing, daily backups, point-in-time recovery add-on. Project region eu-central-1 is already right.
+- [ ] Free uptime check: https://uptimerobot.com, monitor `https://safarisync.site/api/health` every 5 minutes, alerts to your phone. The endpoint answers 503 if the database is down.
+- [ ] Disconnect the Cloudflare Workers project from the GitHub repo (it fails on every commit).
+- [ ] Submit `https://safarisync.site/sitemap.xml` in Google Search Console (https://search.google.com/search-console). Place and operator pages now have their own titles, photos and descriptions.
+
+### 4. AzamPay: split settlement and payouts (send this email)
+
+Today TANEXPO receives the whole payment and pays operators by hand from the Money desk. That works for 10-20 operators, but holding other people's money may need a Bank of Tanzania licence (see step 5). Ask AzamPay (and, in parallel, Flutterwave Tanzania and Selcom) whether they can split each payment at source.
+
+> Subject: TANEXPO merchant: split settlement and disbursement API
+>
+> Hello AzamPay team,
+>
+> TANEXPO (app name "TANEXPO ") is a tourism marketplace in Arusha and Dar es Salaam. Travelers pay tour operators through our checkout (mobile money, sandbox integration complete).
+>
+> 1. Split settlement: can one checkout be settled to two accounts, our commission (8-12%) to TANEXPO and the rest directly to the operator's mobile money or bank account? If yes, what does the operator need to register?
+> 2. Disbursement: please send the checksum fields and production credentials for the disburse API so we can pay operators automatically.
+> 3. Refunds: is there a refund or reversal API for a completed mobile money checkout, or should we refund by disbursement?
+> 4. Callbacks: please confirm the public key endpoint used to verify signed callbacks in production.
+> 5. Limits and fees: per-transaction and daily limits per network, and your fee per transaction.
+>
+> Thank you,
+> Niven, CTO, TANEXPO
+
+- [ ] Sent to AzamPay
+- [ ] Sent the same questions to Flutterwave Tanzania and Selcom (compare fees and whether they split)
+
+### 5. Lawyer (before switching `PAYMENTS_MODE=live`)
+
+Ask a Tanzanian lawyer with fintech experience:
+
+- [ ] Does collecting travelers' money and paying operators later make TANEXPO a payment service provider under the National Payment Systems Act 2015 (Bank of Tanzania)? If yes, is split settlement through a licensed PSP (step 4) enough to avoid it?
+- [ ] Review the Privacy Policy and Terms (drafts in the app footer) against the Personal Data Protection Act 2022; register with the Personal Data Protection Commission if required.
+- [ ] The cancellation policy shown before payment (full refund 30+ days before, half at 7-29 days, none under 7 days, full if the operator cancels): is it fair and enforceable, and who carries the refund when the operator was already paid?
+- [ ] Tourism Act / TALA: anything TANEXPO itself needs as a booking platform.
+- [ ] Sponsored listings and partner offers: the labels "Sponsored" and "TANEXPO may earn a small fee" are shown; confirm that is enough.
+- [ ] Remove or confirm the claims in the app ("Registered in Dar es Salaam & Arusha", Bank of Tanzania TZS notes).
+
+### 6. Clean-up on the live site
+
+- [ ] Hide the test operator "Media Test (delete me)" (id 102): account menu > Verify operators > Hide.
+- [ ] Ask Selemani or Harrison to read the new Swahili screens (plans, deposits, cancellations, two-step login).
+
+---
+
+
 Everything needed to take TANEXPO from this repository to operators' phones, in the order to do it. Steps 1 and 2 get a demo in front of operators. Step 4 (Meta) takes days of waiting, so start it today alongside them.
 
 The links were written without being able to open them from the build environment. If one has moved, search for the page name given next to it.

@@ -432,6 +432,83 @@ async function initSchemaAndSeed(database: DbQueryable) {
       updated_at TEXT NOT NULL
     );
 
+    -- Plan, commission and founding deal per operator (private: owner + admin only)
+    CREATE TABLE IF NOT EXISTS provider_billing (
+      provider_id INTEGER PRIMARY KEY,
+      plan TEXT NOT NULL DEFAULT 'free',
+      plan_paid_until TEXT,
+      founding_until TEXT,
+      commission_override NUMERIC,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Money going back to a traveler (cancellation, duplicate payment); paid by hand until the
+    -- payment company offers refunds/disbursements
+    CREATE TABLE IF NOT EXISTS refunds (
+      id TEXT PRIMARY KEY,
+      booking_id INTEGER NOT NULL,
+      provider_id INTEGER NOT NULL,
+      tourist_user_id TEXT,
+      payment_intent_id TEXT,
+      amount_tzs BIGINT NOT NULL,
+      fee_tzs BIGINT NOT NULL DEFAULT 0,
+      operator_tzs BIGINT NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL,
+      rail TEXT,
+      msisdn TEXT,
+      status TEXT NOT NULL,
+      reference TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS refunds_booking_idx ON refunds (booking_id);
+
+    -- Paid "Sponsored" spots at the top of an activity
+    CREATE TABLE IF NOT EXISTS promotions (
+      id TEXT PRIMARY KEY,
+      provider_id INTEGER NOT NULL,
+      slot TEXT NOT NULL,
+      weeks INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      starts_at TEXT,
+      ends_at TEXT,
+      payment_intent_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    -- Requests from operators for TANEXPO services (e.g. a photo/video shoot)
+    CREATE TABLE IF NOT EXISTS service_requests (
+      id TEXT PRIMARY KEY,
+      provider_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      preferred_date TEXT,
+      note TEXT,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Partner offers (insurance, eSIM, transfers) shown to travelers after booking
+    CREATE TABLE IF NOT EXISTS partner_offers (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL,
+      url TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TEXT NOT NULL
+    );
+
+    -- Errors from the app and the server, so problems are seen before users report them
+    CREATE TABLE IF NOT EXISTS app_errors (
+      id SERIAL PRIMARY KEY,
+      source TEXT NOT NULL,
+      message TEXT NOT NULL,
+      detail TEXT,
+      url TEXT,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS notification_log (
       id TEXT PRIMARY KEY,
       notification_key TEXT UNIQUE NOT NULL,
@@ -456,6 +533,13 @@ async function initSchemaAndSeed(database: DbQueryable) {
     ALTER TABLE providers ADD COLUMN IF NOT EXISTS whatsapp_verified_at TEXT;
 
     ALTER TABLE leads ADD COLUMN IF NOT EXISTS tourist_user_id TEXT;
+
+    ALTER TABLE payment_intents ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'booking';
+    ALTER TABLE payment_intents ADD COLUMN IF NOT EXISTS meta JSONB;
+    ALTER TABLE payouts ADD COLUMN IF NOT EXISTS reference TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS staff_of_provider INTEGER;
 
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS tourist_user_id TEXT;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS listing_id INTEGER;

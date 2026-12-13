@@ -106,3 +106,11 @@ payout waiting for an account, retry after decline, already paid, ledger balance
 4. A lawyer on whether briefly holding the operator's share needs a licence (Bank of Tanzania).
 5. A second sign-in factor for operator and admin accounts before live money (CLAUDE.md section 6).
 6. Rotate any secret that was ever pasted in chat.
+
+## Deposits, refunds, plans and Sponsored spots (2026-12-13)
+
+- **Deposit or full**: `POST /api/payments/intents` takes `choice: "deposit" | "full"`. A deposit (30%) is only possible as the first payment; every later payment is the balance (split into several pushes above the 5,000,000 TZS mobile-money limit). Fee and operator share are taken in proportion and the last part takes the remainder, so totals match the booking exactly. The booking keeps `paidTZS`, `paidFeeTZS` and `paymentStatus` (`deposit_paid`, then `paid`). Each part creates its own transaction record and payout.
+- **Cancelling**: `GET /api/bookings/:id/cancellation-quote` says what comes back before anything changes. On cancel, the refund is journalled (fee revenue and operator payable debited, `refunds_payable` credited), unsent payouts are reduced or cancelled, and a `refunds` row waits on the admin Money desk. The admin sends the money by mobile money and records the reference (`POST /api/admin/refunds/:id/paid`), which journals `refund_paid`. If the operator was already paid, the desk shows what they owe.
+- **Late payments**: money arriving for a cancelled or already-paid booking is marked `duplicate_paid` and queued as a refund automatically.
+- **Plans and Sponsored spots** use the same payment flow with `purpose: "subscription" | "promotion"`; income goes to `platform_subscription_revenue` / `platform_promotion_revenue`. A Sponsored payment that arrives after both spots were taken is refunded.
+- **Payouts by hand**: until AzamPay gives the disburse checksum fields, payouts wait on the Money desk with the operator's full account; download them as CSV for a bulk upload, then mark each sent with its reference.

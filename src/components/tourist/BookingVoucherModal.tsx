@@ -146,15 +146,30 @@ export const BookingVoucherModal: React.FC = () => {
               <span className="font-bold text-[#284435] dark:text-[#EDF3EF]">{formatPrice(activeVoucher.amountTZS)}</span>
             </div>
 
-            <div className="flex justify-between text-[#6B7A72] dark:text-[#8DA195]">
-              <span>Payment Rails & Settlement:</span>
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">{paymentsMode === 'simulated' ? 'Demo payment' : 'Licensed Payment Rails / Verified'}</span>
-            </div>
+            {paymentsMode === 'simulated' ? (
+              <div className="flex justify-between text-[#6B7A72] dark:text-[#8DA195]">
+                <span>Payment:</span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">Demo payment</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between text-[#6B7A72] dark:text-[#8DA195]">
+                  <span>Paid so far:</span>
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-400">{formatPrice(activeVoucher.paidTZS ?? (activeVoucher.paymentStatus === 'paid' ? activeVoucher.amountTZS : 0), false)}</span>
+                </div>
+                {activeVoucher.paymentStatus === 'deposit_paid' && (
+                  <div className="flex justify-between text-amber-800 dark:text-amber-300 font-semibold">
+                    <span>Balance due before the trip:</span>
+                    <span>{formatPrice(activeVoucher.amountTZS - (activeVoucher.paidTZS || 0), false)}</span>
+                  </div>
+                )}
+              </>
+            )}
 
             <div className="pt-3 border-t border-[#E8DFC9] dark:border-[#23352A] flex items-center justify-between text-xs text-[#6B7A72] dark:text-[#8DA195]">
               <div className="flex items-center gap-1.5 text-[11px] text-[#284435] dark:text-emerald-400">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>{paymentsMode === 'simulated' ? 'Demo booking: no money has been charged or moved.' : 'Payment processed via licensed partner; operator settlement initiated.'}</span>
+                <span>{paymentsMode === 'simulated' ? 'Demo booking: no money has been charged or moved.' : (activeVoucher.paymentStatus === 'paid' ? `Paid by mobile money${activeVoucher.paymentMethod ? ` (${activeVoucher.paymentMethod})` : ''}.` : activeVoucher.paymentStatus === 'deposit_paid' ? 'Deposit paid by mobile money. Booking confirmed.' : 'Waiting for payment.')}</span>
               </div>
               <QrCode className="w-8 h-8 text-[#284435]/40 dark:text-[#8DA195]/40" />
             </div>

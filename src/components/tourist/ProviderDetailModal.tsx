@@ -1,3 +1,4 @@
+import { ShareButton } from '../shared/ShareButton';
 import { MediaGallery } from '../shared/MediaGallery';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -53,6 +54,11 @@ export const ProviderDetailModal: React.FC = () => {
         className="relative bg-[#FAF7F2] dark:bg-[#0D1511] rounded-t-3xl sm:rounded-3xl max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-[#E8DFC9] dark:border-[#23352A] transition-colors focus:outline-hidden"
       >
         {/* Modal Top Close */}
+        <ShareButton
+          path={`/operators/${selectedProvider.id}`}
+          title={selectedProvider.name}
+          className="absolute top-4 right-16 z-20 w-10 h-10 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center transition-colors cursor-pointer"
+        />
         <button
           type="button"
           onClick={() => setSelectedProvider(null)}

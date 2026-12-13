@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PageHeader, DemoPaymentsBadge } from './PageHeader';
+import { CancelBookingModal } from '../shared/CancelBookingModal';
+import { Booking } from '../../types';
 import { 
   Calendar, 
   User, 
@@ -22,6 +24,7 @@ export const BookingsTab: React.FC = () => {
   const [driverInput, setDriverInput] = useState('');
   const [vehicleInput, setVehicleInput] = useState('');
   const [statusError, setStatusError] = useState('');
+  const [cancelling, setCancelling] = useState<Booking | null>(null);
 
   const providerBookings = bookings.filter((b) => b.providerId === activeProviderId);
 
@@ -58,6 +61,7 @@ export const BookingsTab: React.FC = () => {
         badge={paymentsMode === 'simulated' ? <DemoPaymentsBadge /> : undefined}
       />
 
+      <CancelBookingModal booking={cancelling} onClose={() => setCancelling(null)} />
       {statusError && (
         <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
           <span>{statusError}</span>
@@ -102,9 +106,19 @@ export const BookingsTab: React.FC = () => {
                   >
                     ● {b.status}
                   </span>
-                  {b.paymentStatus === 'awaiting_payment' ? (
+                  {b.status === 'Cancelled' && (b.refundTZS ?? 0) > 0 ? (
+                    <span className="text-[10px] font-semibold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded border border-zinc-300 dark:border-zinc-700">
+                      {b.refundStatus === 'refunded'
+                        ? `Refunded ${formatPrice(b.refundTZS || 0, false)}`
+                        : `Refund pending ${formatPrice(b.refundTZS || 0, false)}`}
+                    </span>
+                  ) : b.paymentStatus === 'awaiting_payment' ? (
                     <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
                       Awaiting payment
+                    </span>
+                  ) : b.paymentStatus === 'deposit_paid' ? (
+                    <span className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-800">
+                      {`Deposit paid: ${formatPrice(b.paidTZS || 0, false)}`}
                     </span>
                   ) : (
                     b.paymentMethod && (
@@ -190,9 +204,22 @@ export const BookingsTab: React.FC = () => {
                   <span className="text-[10px] text-[#8A9790] dark:text-[#6B7A72] block">
                     Gross: {formatPrice(b.amountTZS, false)}
                   </span>
+                  {typeof b.commissionRate === 'number' && (
+                    <span className="text-[10px] text-[#8A9790] dark:text-[#6B7A72] block">
+                      {`TANEXPO fee ${Math.round(b.commissionRate * 100)}%`}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {b.status === 'Upcoming' && (
+                    <button
+                      onClick={() => setCancelling(b)}
+                      className="px-3 py-1.5 rounded-lg text-red-700 dark:text-red-400 text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
                   {b.status === 'Upcoming' && (
                     <button
                       onClick={() => handleMarkCompleted(b.id)}

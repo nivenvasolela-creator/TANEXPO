@@ -28,7 +28,7 @@ run_suite() {
     psql "$TEST_PG_URL/postgres" -q -c "DROP DATABASE IF EXISTS $dbname" -c "CREATE DATABASE $dbname" > /dev/null || { echo "FAIL [$name] could not create test database"; FAILED=1; return; }
     dburl="$TEST_PG_URL/$dbname"
   fi
-  DATABASE_URL="$dburl" NODE_ENV=production PORT="$PORT" COMMISSION_RATE=0.15 PG_DATA_DIR="$dir/pg" \
+  DATABASE_URL="$dburl" NODE_ENV=production PORT="$PORT" COMMISSION_RATE=0.15 FOUNDING_AUTO_SLOTS="${FOUNDING_AUTO_SLOTS:-0}" PG_DATA_DIR="$dir/pg" \
     ADMIN_SEED_EMAIL="$ADMIN_EMAIL" ADMIN_SEED_PASSWORD="$ADMIN_PASSWORD" \
     node dist/server.cjs > "$dir/server.log" 2>&1 &
   local pid=$!
@@ -58,6 +58,7 @@ run_suite media node scripts/media-test.mjs
 run_suite hardening node scripts/hardening-test.mjs
 run_suite money node scripts/money-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite run_suite payments node scripts/payments-test.mjs
+PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite FOUNDING_AUTO_SLOTS=1 run_suite business node scripts/business-test.mjs
 
 if npx tsx scripts/azampay-signature-test.ts > "$WORK/azsig.log" 2>&1; then
   echo "ok    azampay-signature: $(tail -1 "$WORK/azsig.log")"

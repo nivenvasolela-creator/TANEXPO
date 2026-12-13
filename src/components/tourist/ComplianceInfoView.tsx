@@ -84,11 +84,11 @@ export const ComplianceInfoView: React.FC = () => {
             <div className="bg-[#FAF7F2] dark:bg-[#0D1511] p-4 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] text-xs space-y-2">
               <div className="flex items-start gap-2 text-[#284435] dark:text-[#EDF3EF]">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Operators receive direct mobile money payouts (M-Pesa, Tigo Pesa, Airtel) or domestic bank transfers.</span>
+                <span>Operators receive direct mobile money payouts (M-Pesa, Mixx by Yas, Airtel Money, HaloPesa) or domestic bank transfers.</span>
               </div>
               <div className="flex items-start gap-2 text-[#284435] dark:text-[#EDF3EF]">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Transparent 15% platform fee covers booking verification, customer dispute mediation, and system infrastructure.</span>
+                <span>A clear platform fee (12% standard, less on paid plans) covers booking verification, help with disputes, and running the platform.</span>
               </div>
             </div>
           )}
