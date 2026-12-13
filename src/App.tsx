@@ -127,7 +127,7 @@ const MainLayout: React.FC = () => {
             <div className="flex items-center gap-2">
               <BrandMark size={30} tile={false} />
               <span className="font-serif font-bold text-xl text-white">
-                TAN<span className="text-[#E2B354]">EXPO</span>
+                TAN<span className="text-[#E9903A]">EXPO</span>
               </span>
             </div>
             <p className="text-sm text-[#BED0C5]">Trips with licensed local operators, booked direct.</p>

@@ -36,7 +36,7 @@ function baseUrl(req: Request): string {
 
 /** /photos/x -> /photos/x-1280.webp (what the import script produces). */
 function photoUrl(base: string, p: string | undefined): string {
-  if (!p) return `${base}/pwa-512x512.png`;
+  if (!p) return `${base}/og-image.png`;
   if (/^https?:\/\//.test(p)) return p;
   if (p.startsWith('/photos/') && !/\.\w+$/.test(p)) return `${base}${p}-1280.webp`;
   return `${base}${p.startsWith('/') ? p : `/${p}`}`;

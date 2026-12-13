@@ -1,34 +1,28 @@
 import React from 'react';
 
 /**
- * The TANEXPO mark: a T rising out of Kilimanjaro's flat-topped silhouette, an acacia, and a
- * flight swoosh. `tile` puts it on the brand's deep green tile (header, onboarding); without it
- * the gold mark sits directly on a dark surface (footer, voucher).
- * Source art: public/brand/ (full mark, simplified icon, maskable icon).
+ * The TANEXPO mark: a copper T with a flight swoosh and a plane, always on its own black (as in
+ * the source art, docs/brand/tanexpo-logo-source.png). `tile` = rounded black square (header,
+ * sign-up sheet); without it the same square, slightly rounder, for dark surfaces (footer, voucher).
+ * All logo files are built by scripts/build-brand.mjs.
  */
 export const BrandMark: React.FC<{ size?: number; tile?: boolean; className?: string }> = ({
   size = 36,
   tile = true,
   className = ''
-}) => {
-  const img = (
+}) => (
+  <span
+    className={`inline-flex shrink-0 overflow-hidden bg-black ${tile ? 'rounded-xl shadow-xs' : 'rounded-lg'} ${className}`}
+    style={{ width: size, height: size }}
+  >
     <img
-      src="/brand/tanexpo-mark.svg"
+      src="/brand/tanexpo-mark.webp"
       alt=""
       aria-hidden="true"
-      width={tile ? Math.round(size * 0.78) : size}
-      height={tile ? Math.round(size * 0.78) : size}
+      width={size}
+      height={size}
       draggable={false}
-      className="block select-none"
+      className="block w-full h-full select-none"
     />
-  );
-  if (!tile) return <span className={`inline-flex shrink-0 ${className}`}>{img}</span>;
-  return (
-    <span
-      className={`inline-flex items-center justify-center shrink-0 rounded-xl bg-linear-to-b from-[#22382C] to-[#13201A] shadow-xs ${className}`}
-      style={{ width: size, height: size }}
-    >
-      {img}
-    </span>
-  );
-};
+  </span>
+);

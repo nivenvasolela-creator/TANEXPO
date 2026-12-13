@@ -74,14 +74,15 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'prompt',
         injectRegister: 'script',
-        includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'TANEXPO — Tanzania Tourism Marketplace & Operator OS',
           short_name: 'TANEXPO',
           description: 'Direct booking marketplace connecting travelers with licensed Tanzanian tour operators, quoted and settled transparently in Tanzanian Shillings (TZS).',
           theme_color: '#284435',
-          background_color: '#FAF7F2',
+          // Splash screen behind the black app icon.
+          background_color: '#000000',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -109,7 +110,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
           // Destination photos load when viewed (then cached below), not all up front.
-          globIgnores: ['photos/**'],
+          globIgnores: ['photos/**', 'og-image.png', 'brand/tanexpo-mark-512.png'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
