@@ -38,6 +38,7 @@ await db.query(`INSERT INTO providers VALUES (1, 'safari', 'Closed Operator', NU
   (2, 'safari', 'Real Safaris', 'usr-1', TRUE, '', '{"id":2,"name":"Real Safaris"}')`);
 // Migration 6 puts a rule on bookings.
 await db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, lead_id INTEGER, status TEXT NOT NULL, data JSONB NOT NULL DEFAULT '{}')`);
+await db.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT)`);
 const first = await runMigrations(db);
 ok(first.length === MIGRATIONS.length, `fresh database gets all ${MIGRATIONS.length} migrations`);
 ok((await runMigrations(db)).length === 0, 'second run applies nothing');

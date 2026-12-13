@@ -14,6 +14,7 @@ import { WhatsAppCheck } from './WhatsAppCheck';
 
 interface Desk {
   recoveryBackupReady?: boolean;
+  twoStepSecretsEncrypted?: boolean;
   databaseTls?: { kind: string; mode: 'verified' | 'unverified' | 'none'; source: string; fallbackReason?: string };
   payouts: { id: string; bookingId: number; providerName: string; amountTZS: number; rail: string | null; account: string | null; accountName: string | null; status: string; lastError?: string; createdAt: string }[];
   refunds: { id: string; bookingId: number; bookingRef: string; providerName: string; amountTZS: number; reason: string; rail: string; msisdn: string; createdAt: string }[];
@@ -374,6 +375,19 @@ export const AdminDeskModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 </p>
               ) : (
                 <p className="text-sm text-[#B4591A]">Not encrypted. Only acceptable for a database on the same machine.</p>
+              )}
+            </div>
+          )}
+          {section === 'security' && desk && (
+            <div className={box}>
+              <p className="font-semibold text-sm">Two-step login secrets</p>
+              {desk.twoStepSecretsEncrypted ? (
+                <p className="text-sm text-[#1F6B45] dark:text-[#7FD3A4]">Stored encrypted.</p>
+              ) : (
+                <p className="text-sm text-[#B4591A]">
+                  Stored without encryption. Set <span className="font-mono" data-no-translate>BACKUP_ENCRYPTION_KEY</span> (or{' '}
+                  <span className="font-mono" data-no-translate>TOTP_ENCRYPTION_KEY</span>) on the server.
+                </p>
               )}
             </div>
           )}

@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import crypto from 'crypto';
 import { getDb, databaseTlsStatus } from './db.js';
 import { backupKeyConfigured } from './backup.js';
+import { totpEncryptionOn } from './totp.js';
 import { requireAuth, requireRole, messageLimiter, catalogWriteLimiter, hashPassword } from './auth.js';
 import { getGatewayAdapter } from './payments/gateways.js';
 import { idempotencyKeyFor, readPayer, startIntent } from './payments/routes.js';
@@ -422,6 +423,7 @@ businessRouter.get('/admin/desk', ...adminOnly, async (req: Request, res: Respon
     const revenue = (name: string) => -(ledger.accounts.find((a) => a.account === name)?.balanceTZS || 0);
     res.json({
       databaseTls: { kind: db.kind, ...databaseTlsStatus() },
+      twoStepSecretsEncrypted: totpEncryptionOn(),
       // Rate limits key on the visitor's address. If "seenIp" is a private 10.x / 172.16-31.x /
       // 192.168.x address, the host's proxy is hiding real visitors: raise TRUST_PROXY_HOPS.
       connection: {

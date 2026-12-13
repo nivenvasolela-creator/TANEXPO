@@ -60,24 +60,81 @@ export function newTotpSecret(): string {
   return base32Encode(crypto.randomBytes(20));
 }
 
-/** Last accepted step per user, so a code cannot be replayed (in memory, like the rate limiters). */
-const lastStep = new Map<string, number>();
+/*
+ * Secrets are stored encrypted (AES-256-GCM) as "enc1:<iv>:<tag>:<data>" with a key from
+ * TOTP_ENCRYPTION_KEY, or else BACKUP_ENCRYPTION_KEY (16+ characters; a separate key is derived from
+ * it). Without either, secrets are stored as before and Money desk > Security says so. Older
+ * unencrypted secrets keep working and are encrypted the next time their code is accepted.
+ */
+function secretKey(): Buffer | null {
+  const own = (process.env.TOTP_ENCRYPTION_KEY || '').trim();
+  const backup = (process.env.BACKUP_ENCRYPTION_KEY || '').trim();
+  const base = own.length >= 16 ? own : backup.length >= 16 ? backup : '';
+  if (!base) return null;
+  return crypto.createHash('sha256').update(`tanexpo-totp-v1:${base}`).digest();
+}
 
-/** Checks a 6-digit code against the secret (one step of clock drift either way), once only. */
-export function checkTotp(userId: string | number, secretB32: string | null | undefined, code: unknown, now = Date.now()): boolean {
-  if (!secretB32 || typeof code !== 'string') return false;
+export function totpEncryptionOn(): boolean {
+  return secretKey() !== null;
+}
+
+export function sealTotpSecret(secretB32: string): string {
+  const key = secretKey();
+  if (!key) return secretB32;
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const data = Buffer.concat([c.update(secretB32, 'utf8'), c.final()]);
+  return `enc1:${iv.toString('base64')}:${c.getAuthTag().toString('base64')}:${data.toString('base64')}`;
+}
+
+/** Plain secret from the stored value, or null if it cannot be read (key missing or changed). */
+export function openTotpSecret(stored: string | null | undefined): string | null {
+  if (!stored) return null;
+  if (!stored.startsWith('enc1:')) return stored;
+  const key = secretKey();
+  if (!key) return null;
+  try {
+    const [, iv, tag, data] = stored.split(':');
+    const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+    d.setAuthTag(Buffer.from(tag, 'base64'));
+    return Buffer.concat([d.update(Buffer.from(data, 'base64')), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Pure check: which 30-second step (now or one either side) this code belongs to, or null. */
+export function matchTotpStep(secretB32: string, code: unknown, now = Date.now()): number | null {
+  if (typeof code !== 'string') return null;
   const c = code.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(c)) return false;
+  if (!/^\d{6}$/.test(c)) return null;
   const step = Math.floor(now / 1000 / STEP_SECONDS);
   for (const s of [step, step - 1, step + 1]) {
-    const expected = totpAt(secretB32, s);
-    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(c))) {
-      if ((lastStep.get(String(userId)) ?? -1) >= s) return false;
-      lastStep.set(String(userId), s);
-      return true;
-    }
+    if (crypto.timingSafeEqual(Buffer.from(totpAt(secretB32, s)), Buffer.from(c))) return s;
   }
-  return false;
+  return null;
+}
+
+/**
+ * Checks a 6-digit code for this person, once only: the step is recorded in the database in the
+ * same statement that checks it was not used, so a code cannot be replayed, even in parallel or
+ * after a restart. `stored` is the totp_secret column as read.
+ */
+export async function checkTotp(userId: string | number, stored: string | null | undefined, code: unknown, now = Date.now()): Promise<boolean> {
+  const secret = openTotpSecret(stored);
+  if (!secret) return false;
+  const s = matchTotpStep(secret, code, now);
+  if (s === null) return false;
+  const db = await getDb();
+  const r = await db.query<any>(
+    'UPDATE users SET totp_last_step = $1 WHERE id = $2 AND COALESCE(totp_last_step, -1) < $1 RETURNING id',
+    [s, userId]
+  );
+  if (!r.rows.length) return false;
+  if (stored && !stored.startsWith('enc1:') && totpEncryptionOn()) {
+    await db.query('UPDATE users SET totp_secret = $1 WHERE id = $2 AND totp_secret = $3', [sealTotpSecret(secret), userId, stored]);
+  }
+  return true;
 }
 
 /** For money-changing actions: if the user turned on two-step login, a fresh code is required. */
@@ -87,7 +144,7 @@ export async function requireTotpIfEnabled(userId: string | number, code: unknow
   const u = r.rows[0];
   if (!u?.totp_enabled) return { ok: true };
   if (!code) return { ok: false, error: 'Enter the 6-digit code from your authenticator app' };
-  return checkTotp(userId, u.totp_secret, code) ? { ok: true } : { ok: false, error: 'That code is wrong or expired. Try the newest code.' };
+  return (await checkTotp(userId, u.totp_secret, code)) ? { ok: true } : { ok: false, error: 'That code is wrong or expired. Try the newest code.' };
 }
 
 export const twoFactorRouter = express.Router();
@@ -121,7 +178,7 @@ twoFactorRouter.post('/auth/2fa/setup', ...allowed, async (req: Request, res: Re
     }
     const secret = newTotpSecret();
     const db = await getDb();
-    await db.query('UPDATE users SET totp_secret = $1 WHERE id = $2', [secret, row.id]);
+    await db.query('UPDATE users SET totp_secret = $1, totp_last_step = NULL WHERE id = $2', [sealTotpSecret(secret), row.id]);
     const label = encodeURIComponent(`TANEXPO:${row.email || row.phone || `user${row.id}`}`);
     res.json({ secret, otpauthUrl: `otpauth://totp/${label}?secret=${secret}&issuer=TANEXPO&digits=6&period=30` });
   } catch {
@@ -142,7 +199,7 @@ twoFactorRouter.post('/auth/2fa/enable', requireAuth, requireRole('provider', 'a
       res.json({ enabled: true });
       return;
     }
-    if (!checkTotp(row.id, row.totp_secret, req.body?.code)) {
+    if (!(await checkTotp(row.id, row.totp_secret, req.body?.code))) {
       res.status(400).json({ error: 'That code is wrong or expired. Try the newest code.' });
       return;
     }
@@ -162,12 +219,12 @@ twoFactorRouter.post('/auth/2fa/disable', ...allowed, async (req: Request, res: 
       res.json({ enabled: false });
       return;
     }
-    if (!checkTotp(row.id, row.totp_secret, req.body?.code)) {
+    if (!(await checkTotp(row.id, row.totp_secret, req.body?.code))) {
       res.status(400).json({ error: 'That code is wrong or expired. Try the newest code.' });
       return;
     }
     const db = await getDb();
-    await db.query('UPDATE users SET totp_enabled = FALSE, totp_secret = NULL WHERE id = $1', [row.id]);
+    await db.query('UPDATE users SET totp_enabled = FALSE, totp_secret = NULL, totp_last_step = NULL WHERE id = $1', [row.id]);
     res.json({ enabled: false });
   } catch {
     res.status(500).json({ error: 'Could not turn off two-step login' });

@@ -72,6 +72,12 @@ else
   echo "FAIL  rebook"; tail -25 "$WORK/rebook.log"; FAILED=1
 fi
 
+if npx tsx scripts/secrets-test.ts > "$WORK/secrets.log" 2>&1; then
+  echo "ok    secrets: $(tail -1 "$WORK/secrets.log")"
+else
+  echo "FAIL  secrets"; tail -25 "$WORK/secrets.log"; FAILED=1
+fi
+
 if npx tsx scripts/azampay-signature-test.ts > "$WORK/azsig.log" 2>&1; then
   echo "ok    azampay-signature: $(tail -1 "$WORK/azsig.log")"
 else

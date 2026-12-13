@@ -37,7 +37,9 @@ const MAX_TOTAL = Math.max(10, Number(process.env.REALTIME_MAX_CONNECTIONS) || 2
 const MAX_PER_KEY = 6;
 const HEARTBEAT_MS = 25_000;
 const POLL_MS = Math.max(250, Number(process.env.REALTIME_POLL_MS) || 1000);
-const TICKET_TTL_MS = 12 * 60 * 60 * 1000;
+// A pass opens one stream, once, within 2 minutes: it travels in the URL (EventSource cannot send
+// headers), so a copy left in some proxy's log is useless. Reconnects ask for a new pass.
+const TICKET_TTL_MS = 2 * 60 * 1000;
 
 let lastSeenId: number | null = null;
 /** Ids just below the high-water mark that we already sent: a slow transaction can commit late. */
@@ -180,7 +182,7 @@ realtimeRouter.get('/events', async (req: Request, res: Response) => {
     try {
       const db = await getDb();
       const r = await db.query<{ session_hash: string }>(
-        'SELECT session_hash FROM event_tickets WHERE ticket_hash = $1 AND expires_at > now()',
+        'DELETE FROM event_tickets WHERE ticket_hash = $1 AND expires_at > now() RETURNING session_hash',
         [hashSessionToken(ticket)]
       );
       sessionHash = r.rows[0]?.session_hash || null;

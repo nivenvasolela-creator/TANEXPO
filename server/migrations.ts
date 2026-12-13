@@ -134,6 +134,15 @@ export const MIGRATIONS: Migration[] = [
           ON bookings (lead_id) WHERE lead_id IS NOT NULL AND status <> 'Cancelled';
       `);
     }
+  },
+  {
+    version: 7,
+    name: 'totp_last_step',
+    up: async (tx) => {
+      // The last accepted two-step code per person, kept in the database so a used code stays
+      // used after a restart (it was only in memory).
+      await tx.exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT');
+    }
   }
 ];
 

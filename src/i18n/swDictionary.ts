@@ -2547,4 +2547,8 @@ export const SW: Record<string, string> = {
   "Too many payment requests. Please wait an hour and try again.": "Maombi mengi mno ya malipo. Tafadhali subiri saa moja kisha ujaribu tena.",
   "Payments from this account can go to at most {0} phone numbers a day. Use a number you used before.": "Malipo kutoka akaunti hii yanaweza kwenda kwa namba za simu zisizozidi {0} kwa siku. Tumia namba uliyotumia awali.",
   "This phone number has had several payment requests in the last hour. Please wait and try again.": "Namba hii ya simu imepokea maombi kadhaa ya malipo ndani ya saa moja iliyopita. Tafadhali subiri kisha ujaribu tena.",
+  "Two-step login secrets": "Siri za kuingia kwa hatua mbili",
+  "Stored encrypted.": "Zimehifadhiwa kwa usimbaji fiche.",
+  "Stored without encryption. Set": "Zimehifadhiwa bila usimbaji fiche. Weka",
+  ") on the server.": ") kwenye seva.",
 };

@@ -532,7 +532,7 @@ apiRouter.post('/auth/login', loginRateLimiter, loginAccountGlobalLimiter, login
         res.status(401).json({ needsOtp: true, error: 'Enter the 6-digit code from your authenticator app' });
         return;
       }
-      if (!checkTotp(row.id, row.totp_secret, String(otp))) {
+      if (!(await checkTotp(row.id, row.totp_secret, String(otp)))) {
         res.status(401).json({ needsOtp: true, error: 'That code is wrong or expired. Try the newest code.' });
         return;
       }
