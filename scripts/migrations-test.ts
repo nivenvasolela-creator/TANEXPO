@@ -32,11 +32,18 @@ const wrap = (pg: PGlite): Db => ({
 
 const pg = new PGlite();
 const db = wrap(pg);
+// The app creates its base tables before migrations run; migration 5 updates providers.
+await db.exec(`CREATE TABLE providers (id INTEGER PRIMARY KEY, category TEXT, name TEXT, owner_user_id TEXT, verified BOOLEAN, verification_status TEXT, data JSONB NOT NULL)`);
+await db.query(`INSERT INTO providers VALUES (1, 'safari', 'Closed Operator', NULL, FALSE, '', '{"id":1,"name":"Closed Operator"}'),
+  (2, 'safari', 'Real Safaris', 'usr-1', TRUE, '', '{"id":2,"name":"Real Safaris"}')`);
 const first = await runMigrations(db);
 ok(first.length === MIGRATIONS.length, `fresh database gets all ${MIGRATIONS.length} migrations`);
 ok((await runMigrations(db)).length === 0, 'second run applies nothing');
 const recorded = (await db.query<any>('SELECT version FROM schema_migrations ORDER BY version')).rows.map((r) => r.version);
 ok(JSON.stringify(recorded) === JSON.stringify(MIGRATIONS.map((m) => m.version)), 'every version recorded once');
+const vis = (await db.query<any>(`SELECT id, data->>'hidden' AS h FROM providers ORDER BY id`)).rows;
+ok(vis[0].h === 'true', 'an operator closed before automatic hiding is hidden by migration 5');
+ok(vis[1].h === null, 'a working operator is left as it was');
 for (const t of ['audit_log', 'offline_payments', 'provider_licences']) {
   ok((await db.query<any>(`SELECT to_regclass($1) AS t`, [t])).rows[0].t, `table ${t} exists`);
 }

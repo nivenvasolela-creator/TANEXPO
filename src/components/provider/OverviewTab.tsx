@@ -78,7 +78,13 @@ export const OverviewTab: React.FC = () => {
           </h2>
           <p className={`mt-1 flex items-center gap-1.5 text-[13px] ${provider.verified ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>{provider.verified ? 'TALA licence verified' : 'Licence waiting for review'}</span>
+            <span>
+              {provider.verified
+                ? 'TALA licence verified'
+                : provider.talaLicense && provider.talaLicense !== 'TALA-PENDING-REVIEW'
+                  ? 'Licence waiting for review'
+                  : 'Add your tourism licence to get Verified'}
+            </span>
           </p>
         </div>
         <button

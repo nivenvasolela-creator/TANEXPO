@@ -27,17 +27,11 @@ import {
   HeartPulse,
   Maximize2
 } from 'lucide-react';
+import { realLicenceNumber } from '../../utils/licence';
 import { DestinationPlace } from '../../types';
 
-// Deterministic map of verified local operators serving each circuit
-const DESTINATION_OPERATOR_IDS: Record<string, number[]> = {
-  serengeti: [1, 3, 4],
-  ngorongoro: [1, 4, 3],
-  kilimanjaro: [3, 1, 4],
-  zanzibar: [2, 5, 6],
-  eyasi: [4, 1, 3],
-  mafia: [6, 2, 5],
-};
+// Words too common in place names to say anything about where an operator works.
+const GENERIC_PLACE_WORDS = new Set(['mount', 'mt', 'lake', 'the', 'island', 'national', 'park', 'crater', 'conservation', 'area', 'marine', 'sanctuary']);
 
 export const PlaceDetailModal: React.FC = () => {
   const { 
@@ -94,24 +88,20 @@ export const PlaceDetailModal: React.FC = () => {
     }
   };
 
-  // Find verified operators that serve this destination
-  const explicitIds = DESTINATION_OPERATOR_IDS[selectedDestination.id] || [];
-  const matchedProviders = providers.filter((p) => {
-    if (explicitIds.includes(p.id)) return true;
-    if (p.category === selectedDestination.categoryId) return true;
-    const destNameFirst = selectedDestination.name.toLowerCase().split(' ')[0];
-    if (p.about.toLowerCase().includes(destNameFirst)) return true;
-    if (p.location.toLowerCase().includes(destNameFirst)) return true;
-    return false;
-  });
-
-  // Guarantee at least 2 verified operators for all destinations
-  const effectiveOperators = matchedProviders.length >= 2
-    ? matchedProviders
-    : [
-        ...matchedProviders,
-        ...providers.filter(p => !matchedProviders.some(mp => mp.id === p.id))
-      ].slice(0, Math.max(2, matchedProviders.length));
+  // Operators who actually work here: same activity, or the place named in their town or about text.
+  // Never padded with unrelated operators, and verified ones come first.
+  const placeWord =
+    selectedDestination.name
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .find((w) => w.length > 2 && !GENERIC_PLACE_WORDS.has(w)) || '';
+  const effectiveOperators = providers
+    .filter((p) => {
+      if (p.category === selectedDestination.categoryId) return true;
+      if (!placeWord) return false;
+      return (p.about || '').toLowerCase().includes(placeWord) || (p.location || '').toLowerCase().includes(placeWord);
+    })
+    .sort((a, b) => Number(!!b.verified) - Number(!!a.verified));
 
   return (
     <div
@@ -469,10 +459,10 @@ export const PlaceDetailModal: React.FC = () => {
                         <ArrowRight className="w-4 h-4 text-[#6B7A72] dark:text-[#8DA195] group-hover:translate-x-1 transition-transform" />
                       </div>
                       <h4 className="font-serif font-bold text-xs sm:text-sm text-[#284435] dark:text-[#EDF3EF] mb-1">
-                        Verified Operators ({effectiveOperators.length})
+                        Local operators ({effectiveOperators.length})
                       </h4>
                       <p className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-                        Book directly with TALA-certified local specialists in TZS.
+                        Request trips from local operators, priced in TZS.
                       </p>
                     </button>
                   </div>
@@ -803,19 +793,24 @@ export const PlaceDetailModal: React.FC = () => {
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E8DFC9] dark:border-[#23352A] pb-3">
                   <div>
                     <h3 className="font-serif text-lg sm:text-xl font-bold text-[#284435] dark:text-[#EDF3EF]">
-                      Verified Local Operators Serving {selectedDestination.name}
+                      Local operators serving {selectedDestination.name}
                     </h3>
                     <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">
-                      TALA-licensed Tanzanian operators with direct transparent booking in official TZS
+                      The Verified badge means TANEXPO has checked the operator's licence.
                     </p>
                   </div>
                   <span className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF] bg-white dark:bg-[#152019] px-3 py-1.5 rounded-xl border border-[#E8DFC9] dark:border-[#23352A] shadow-2xs">
-                    {effectiveOperators.length} Verified Specialist{effectiveOperators.length !== 1 ? 's' : ''}
+                    {effectiveOperators.length} {effectiveOperators.length === 1 ? 'operator' : 'operators'}
                   </span>
                 </div>
 
                 {/* Operator Cards with Direct Tour Packages */}
                 <div className="space-y-4">
+                  {effectiveOperators.length === 0 && (
+                    <p className="rounded-3xl border border-dashed border-[#E8DFC9] dark:border-[#23352A] p-6 text-center text-sm text-[#6B7A72] dark:text-[#8DA195]">
+                      No operators for this place yet. Check back soon.
+                    </p>
+                  )}
                   {effectiveOperators.map((prov) => {
                     // Packages belonging to this provider
                     const provPackages = listings.filter((l) => l.providerId === prov.id && l.active);
@@ -874,7 +869,7 @@ export const PlaceDetailModal: React.FC = () => {
                           {prov.verified && (
                             <span className="text-[10px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800/80">
                               <ShieldCheck className="w-3 h-3 inline mr-1 text-emerald-600 dark:text-emerald-400" />
-                              {prov.talaLicense}
+                              {realLicenceNumber(prov) || 'Verified'}
                             </span>
                           )}
                           <span className="text-[10px] text-[#52645A] dark:text-[#A7B9B0] bg-[#FAF7F2] dark:bg-[#121D17] px-2 py-1 rounded-md border border-[#E8DFC9] dark:border-[#23352A]">

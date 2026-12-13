@@ -83,6 +83,12 @@ else
   echo "FAIL  migrations"; tail -25 "$WORK/migrations.log"; FAILED=1
 fi
 
+if npx tsx scripts/seed-test.ts > "$WORK/seed.log" 2>&1; then
+  echo "ok    seed: $(tail -1 "$WORK/seed.log")"
+else
+  echo "FAIL  seed"; tail -25 "$WORK/seed.log"; FAILED=1
+fi
+
 if npx tsx scripts/db-tls-test.ts > "$WORK/dbtls.log" 2>&1; then
   echo "ok    db-tls: $(tail -1 "$WORK/dbtls.log")"
 else

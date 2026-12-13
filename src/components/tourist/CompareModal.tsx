@@ -8,6 +8,7 @@ import {
   Truck, 
   ArrowRight
 } from 'lucide-react';
+import { realLicenceNumber } from '../../utils/licence';
 
 export const CompareModal: React.FC = () => {
   const { 
@@ -144,14 +145,14 @@ export const CompareModal: React.FC = () => {
                               : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/80'
                           }`}
                         >
-                          {provider.verified ? provider.talaLicense : `${provider.talaLicense} (Pending)`}
+                          {realLicenceNumber(provider) ? (provider.verified ? realLicenceNumber(provider) : `${realLicenceNumber(provider)} (check pending)`) : 'Not added yet'}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[#6B7A72] dark:text-[#8DA195]">Trips Completed:</span>
                         <span className="font-semibold text-[#284435] dark:text-[#EDF3EF]">
-                          {provider.tripsCompleted}+ trips
+                          {provider.tripsCompleted > 0 ? `${provider.tripsCompleted} trips` : 'New'}
                         </span>
                       </div>
 

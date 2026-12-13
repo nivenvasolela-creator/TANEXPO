@@ -85,7 +85,8 @@ export const TouristHome: React.FC = () => {
   // What the app learned on this phone (needs a few taps before it changes anything).
   const { taste, strength } = useTaste();
   const personal = strength >= 3;
-  const others = matching.filter((p) => !sponsoredIds.has(p.id));
+  // Verified operators before ones still waiting for their licence check (stable otherwise).
+  const others = matching.filter((p) => !sponsoredIds.has(p.id)).sort((a, b) => Number(!!b.verified) - Number(!!a.verified));
   const filteredProviders = [...matching.filter((p) => sponsoredIds.has(p.id)), ...(personal ? rankProviders(others, listings, taste) : others)];
   const activeCategory = categories.find((c) => c.id === selectedCategory);
   const firstName = !isGuest && currentUser?.name ? currentUser.name.split(' ')[0] : '';
@@ -225,7 +226,7 @@ export const TouristHome: React.FC = () => {
       {/* Verified operators */}
       <section id="operators-directory" className="space-y-4 scroll-mt-20">
         <div className="space-y-1.5">
-          <SectionHead title={t('verified.operators', 'Verified Local Operators')} />
+          <SectionHead title={t('verified.operators', 'Local operators')} />
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7A72] dark:text-[#8DA195]">
             {activeCategory ? (
               <button
@@ -239,13 +240,13 @@ export const TouristHome: React.FC = () => {
             ) : null}
             <span className="inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              Every licence is checked by TANEXPO
+              Verified = licence checked by TANEXPO
             </span>
           </div>
         </div>
 
         {!catalogLoaded ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5" aria-busy="true" aria-label="Loading verified operators">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5" aria-busy="true" aria-label="Loading operators">
             {[0, 1, 2].map((idx) => (
               <div key={idx} className="rounded-3xl overflow-hidden bg-white dark:bg-[#152019] border border-[#EDE5D5] dark:border-[#23352A]">
                 <div className="h-44 bg-[#F3EFE6] dark:bg-[#1A2820]" />

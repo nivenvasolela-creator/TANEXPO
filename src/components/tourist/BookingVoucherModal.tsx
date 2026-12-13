@@ -12,6 +12,7 @@ import {
   Printer, 
   QrCode
 } from 'lucide-react';
+import { realLicenceNumber } from '../../utils/licence';
 
 export const BookingVoucherModal: React.FC = () => {
   const { activeVoucher, setActiveVoucher, providers, formatPrice, paymentsMode } = useApp();
@@ -115,9 +116,9 @@ export const BookingVoucherModal: React.FC = () => {
                 <Building2 className="w-4 h-4 text-[#284435] dark:text-emerald-400" />
                 <span className="font-bold text-sm text-[#284435] dark:text-[#EDF3EF]">{activeVoucher.providerName}</span>
               </div>
-              {provider && (
+              {provider && realLicenceNumber(provider) && (
                 <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/80">
-                  TALA Lic: {provider.talaLicense}
+                  Licence: {realLicenceNumber(provider)}
                 </span>
               )}
             </div>

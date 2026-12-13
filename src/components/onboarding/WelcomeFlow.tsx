@@ -161,7 +161,8 @@ export const WelcomeFlow: React.FC = () => {
   };
   const dialogRef = useModalAccessibility(!!welcomeFlow, close);
 
-  const firstName = (currentUser?.name || '').split(' ')[0];
+  // Travelers are greeted by first name; a business by its whole name ("Karibu, Arusha!" read oddly).
+  const firstName = kind === 'traveler' ? (currentUser?.name || '').split(' ')[0] : (currentUser?.name || '').trim();
   const idx = steps.indexOf(step);
   const questionSteps = steps.filter((s) => s !== 'hello' && s !== 'done');
   const qIdx = questionSteps.indexOf(step);
