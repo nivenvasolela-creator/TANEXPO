@@ -62,6 +62,8 @@ With `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (the free setup), operators' p
 
 ## Backups & Restore
 
+**For disaster recovery use the encrypted recovery backup: see [docs/BACKUPS.md](docs/BACKUPS.md)** (needs `BACKUP_ENCRYPTION_KEY`; Money desk > Security > Recovery backup; restore with `scripts/restore-backup.ts`, tested in every test run). The export below is a readable data export without passwords and cannot restore accounts.
+
 ### Exporting a Sanitized Database Backup
 
 Authenticated `admin` users can download a gzipped JSON snapshot of all application tables (`users` without `password_hash`, `providers`, `listings`, `leads`, `bookings`, `reviews`, `transactions`, `saved_providers`):

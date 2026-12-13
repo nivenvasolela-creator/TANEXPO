@@ -5,7 +5,7 @@ import path from 'path';
 import { apiRouter } from './server/api.js';
 import { recordError } from './server/errors.js';
 import { installSeo } from './server/seo.js';
-import { getDb } from './server/db.js';
+import { getDb, databaseTlsStatus } from './server/db.js';
 import { getPaymentsMode, getSupabaseStorage, assertPaymentConfig, getPaymentGateway } from './server/config.js';
 import { bookingIntegrityGuard } from './server/guards.js';
 import { startScheduler } from './server/scheduler.js';
@@ -145,6 +145,10 @@ async function startServer() {
     console.log('Initializing PostgreSQL database...');
     await getDb();
     console.log('PostgreSQL database connected and ready.');
+    const tls = databaseTlsStatus();
+    if (tls.fallbackReason) {
+      void recordError('server', `Database certificate not verified (${tls.fallbackReason}). Connection is encrypted but unchecked: set DATABASE_CA_CERT or check the database host.`);
+    }
   } catch (e: any) {
     console.error('[FATAL] Database initialization failed:', e?.message || e);
     process.exit(1);

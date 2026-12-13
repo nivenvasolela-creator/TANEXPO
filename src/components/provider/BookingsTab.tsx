@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PageHeader, DemoPaymentsBadge } from './PageHeader';
 import { CancelBookingModal } from '../shared/CancelBookingModal';
 import { Booking } from '../../types';
+import { RecordPaymentModal, OfflinePayment, methodLabel, paidViaLabel } from './RecordPaymentModal';
 import { 
   Calendar, 
   User, 
@@ -18,7 +19,28 @@ import {
 } from 'lucide-react';
 
 export const BookingsTab: React.FC = () => {
-  const { activeProviderId, bookings, setActiveVoucher, updateBookingStatus, formatPrice, paymentsMode } = useApp();
+  const { activeProviderId, bookings, setActiveVoucher, updateBookingStatus, formatPrice, paymentsMode, apiFetch, refreshPrivateData } = useApp();
+  const [recording, setRecording] = useState<Booking | null>(null);
+  const [offline, setOffline] = useState<OfflinePayment[]>([]);
+
+  const loadOffline = useCallback(async () => {
+    try {
+      const r = await apiFetch('/api/providers/me/offline-payments');
+      if (r.ok) setOffline(((await r.json()).offlinePayments || []) as OfflinePayment[]);
+    } catch {
+      /* offline: keep what we have */
+    }
+  }, [apiFetch]);
+  useEffect(() => {
+    void loadOffline();
+  }, [loadOffline, bookings.length]);
+
+  const waitingFor = (id: number) => offline.filter((o) => o.bookingId === id && o.status === 'submitted').reduce((a, o) => a + o.amountTZS, 0);
+  const withdraw = async (id: string) => {
+    const r = await apiFetch(`/api/offline-payments/${id}/withdraw`, { method: 'POST' });
+    if (!r.ok) setStatusError(((await r.json().catch(() => ({}))) as any).error || 'Could not withdraw it');
+    void loadOffline();
+  };
 
   const [editingBookingId, setEditingBookingId] = useState<number | null>(null);
   const [driverInput, setDriverInput] = useState('');
@@ -62,6 +84,15 @@ export const BookingsTab: React.FC = () => {
       />
 
       <CancelBookingModal booking={cancelling} onClose={() => setCancelling(null)} />
+      <RecordPaymentModal
+        booking={recording}
+        waitingTZS={recording ? waitingFor(recording.id) : 0}
+        onClose={() => setRecording(null)}
+        onSaved={() => {
+          void loadOffline();
+          void refreshPrivateData();
+        }}
+      />
       {statusError && (
         <div className="p-3.5 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
           <span>{statusError}</span>
@@ -123,7 +154,7 @@ export const BookingsTab: React.FC = () => {
                   ) : (
                     b.paymentMethod && (
                       <span className="text-[10px] text-[#6B7A72] dark:text-[#8DA195] bg-[#FAF7F2] dark:bg-[#101914] px-2 py-0.5 rounded border border-[#E8DFC9] dark:border-[#23352A]">
-                        {`Paid via ${b.paymentMethod}`}
+                        {`Paid via ${paidViaLabel(b.paymentMethod)}`}
                       </span>
                     )
                   )}
@@ -147,6 +178,30 @@ export const BookingsTab: React.FC = () => {
                     <span>Date: <strong className="text-[#284435] dark:text-[#EDF3EF]">{b.date}</strong></span>
                   </div>
                 </div>
+
+                {offline
+                  .filter((o) => o.bookingId === b.id && (o.status === 'submitted' || o.status === 'rejected'))
+                  .map((o) => (
+                    <div
+                      key={o.id}
+                      className={`text-xs rounded-lg px-3 py-2 border flex flex-wrap items-center gap-2 ${
+                        o.status === 'submitted'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                          : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
+                      }`}
+                    >
+                      <span className="flex-1 min-w-0">
+                        {o.status === 'submitted'
+                          ? `Waiting for TANEXPO to check: ${formatPrice(o.amountTZS, false)} (${methodLabel(o.method)})`
+                          : `Not accepted: ${formatPrice(o.amountTZS, false)} (${methodLabel(o.method)}). ${o.reviewNote || ''}`}
+                      </span>
+                      {o.status === 'submitted' && (
+                        <button type="button" onClick={() => void withdraw(o.id)} className="font-semibold underline cursor-pointer">
+                          Withdraw
+                        </button>
+                      )}
+                    </div>
+                  ))}
 
                 {/* Logistics Allocation (Driver & Vehicle) */}
                 <div className="pt-2 border-t border-[#F0EBE0] dark:border-[#23352A] flex flex-wrap items-center gap-4 text-xs text-[#6B7A72] dark:text-[#8DA195]">
@@ -212,6 +267,14 @@ export const BookingsTab: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {b.status !== 'Cancelled' && (b.paidTZS || 0) + waitingFor(b.id) < b.amountTZS && (
+                    <button
+                      onClick={() => setRecording(b)}
+                      className="px-3 py-1.5 rounded-lg border border-[#284435] dark:border-emerald-600 text-[#284435] dark:text-emerald-300 text-xs font-semibold cursor-pointer"
+                    >
+                      Record a payment
+                    </button>
+                  )}
                   {b.status === 'Upcoming' && (
                     <button
                       onClick={() => setCancelling(b)}

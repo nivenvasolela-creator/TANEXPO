@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
+import { SUPABASE_ROOT_CA_2021 } from './supabaseCa.js';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -14,6 +15,7 @@ import { hashPassword, verifyPassword } from './auth.js';
 import { isSeedDemoCatalogEnabled } from './config.js';
 import { normalizePhone, maskPhone } from './phone.js';
 import { installRealtimeSchema } from './realtimeSchema.js';
+import { runMigrations } from './migrations.js';
 
 /**
  * One small interface over two databases:
@@ -57,24 +59,100 @@ function wrapPglite(instance: PGlite): Db {
 // Every id in this schema is INTEGER or TEXT, so parsing them as numbers is safe here.
 pg.types.setTypeParser(20, (v: string) => parseInt(v, 10));
 
-/** Pool options from DATABASE_URL. Supabase needs TLS; DATABASE_CA_CERT (PEM) enables verification. */
-export function postgresPoolConfig(databaseUrl: string): pg.PoolConfig {
+/** How the connection to a hosted database is protected; shown on the admin Money desk. */
+export interface DbTlsStatus {
+  /** verified: the server's certificate was checked; unverified: encrypted but not checked; none: no TLS (local). */
+  mode: 'verified' | 'unverified' | 'none';
+  /** Where the trusted certificate came from. */
+  source: 'DATABASE_CA_CERT' | 'supabase-ca' | 'system-ca' | 'none';
+  /** Set when verification failed and the server fell back to an unchecked connection. */
+  fallbackReason?: string;
+}
+let dbTlsStatus: DbTlsStatus = { mode: 'none', source: 'none' };
+export function databaseTlsStatus(): DbTlsStatus {
+  return { ...dbTlsStatus };
+}
+
+const TLS_ERROR_CODES = new Set([
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'CERT_HAS_EXPIRED',
+  'CERT_UNTRUSTED',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'HOSTNAME_MISMATCH'
+]);
+export function isTlsVerificationError(err: any): boolean {
+  if (TLS_ERROR_CODES.has(String(err?.code || ''))) return true;
+  const msg = String(err?.message || '').toLowerCase();
+  return msg.includes('self-signed certificate') || msg.includes('unable to verify') || msg.includes("hostname/ip does not match");
+}
+
+export interface PostgresPoolPlan {
+  config: pg.PoolConfig;
+  tls: DbTlsStatus;
+  /** True when a failed certificate check may fall back to an unchecked (still encrypted) connection. */
+  mayFallBack: boolean;
+}
+
+/**
+ * Pool options from DATABASE_URL. Hosted databases always use TLS and, by default, check the
+ * server's certificate: DATABASE_CA_CERT (PEM) if set (strict), Supabase's own public root CA for
+ * *.supabase.com/.co hosts, the system CAs otherwise. If that check fails, the server still starts
+ * on an encrypted but unchecked connection and reports it (Money desk > Errors) rather than taking
+ * the site down, unless DATABASE_SSL_STRICT=true. DATABASE_SSL_VERIFY=off skips the check on purpose.
+ */
+export function postgresPoolPlan(databaseUrl: string, opts: { insecure?: boolean } = {}): PostgresPoolPlan {
   const url = new URL(databaseUrl);
-  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  const host = url.hostname.toLowerCase();
+  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(host);
   const sslMode = url.searchParams.get('sslmode');
   // The driver reads sslmode from the URL and would override the ssl options below.
   url.searchParams.delete('sslmode');
   const ca = process.env.DATABASE_CA_CERT?.trim();
+  const verifyOff = /^(off|false|0|no)$/i.test(process.env.DATABASE_SSL_VERIFY?.trim() || '');
+  const strict = /^(true|1|yes)$/i.test(process.env.DATABASE_SSL_STRICT?.trim() || '');
+  const isSupabase = /(^|\.)supabase\.(co|com)$/.test(host);
+
   let ssl: pg.PoolConfig['ssl'] = false;
-  if (ca) ssl = { ca, rejectUnauthorized: true };
-  else if (!isLocal && sslMode !== 'disable') ssl = { rejectUnauthorized: false };
+  let tls: DbTlsStatus = { mode: 'none', source: 'none' };
+  let mayFallBack = false;
+  if (ca) {
+    // An explicitly given certificate is always strict.
+    ssl = { ca, rejectUnauthorized: true };
+    tls = { mode: 'verified', source: 'DATABASE_CA_CERT' };
+  } else if (isLocal || sslMode === 'disable') {
+    ssl = false;
+  } else if (verifyOff || opts.insecure) {
+    ssl = { rejectUnauthorized: false };
+    tls = { mode: 'unverified', source: 'none' };
+  } else if (isSupabase) {
+    ssl = { ca: SUPABASE_ROOT_CA_2021, rejectUnauthorized: true };
+    tls = { mode: 'verified', source: 'supabase-ca' };
+    mayFallBack = !strict;
+  } else {
+    ssl = { rejectUnauthorized: true };
+    tls = { mode: 'verified', source: 'system-ca' };
+    mayFallBack = !strict;
+  }
   return {
-    connectionString: url.toString(),
-    ssl,
-    max: Math.max(1, Math.min(20, Number(process.env.DB_POOL_MAX) || 5)),
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 15_000
+    config: {
+      connectionString: url.toString(),
+      ssl,
+      max: Math.max(1, Math.min(20, Number(process.env.DB_POOL_MAX) || 5)),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 15_000
+    },
+    tls,
+    mayFallBack
   };
+}
+
+/** Kept for callers that only need the pool options. */
+export function postgresPoolConfig(databaseUrl: string): pg.PoolConfig {
+  return postgresPoolPlan(databaseUrl).config;
 }
 
 function wrapPostgres(pool: pg.Pool): Db {
@@ -133,16 +211,34 @@ export async function getDb(): Promise<Db> {
   if (databaseUrl) {
     dbPromise = (async () => {
       const schema = postgresSchema();
-      const pool = new pg.Pool(postgresPoolConfig(databaseUrl));
-      // A dropped idle connection must not crash the server; the pool replaces it.
-      pool.on('error', (err) => console.error('[DB] Idle Postgres connection error:', err.message));
-      // Every connection works in the app's own schema. Queued before any other query on it.
-      pool.on('connect', (client) => {
-        client.query(`SET search_path TO "${schema}"`).catch((err) => console.error('[DB] search_path:', err.message));
-      });
-      const wrapped = wrapPostgres(pool);
+      const openPool = (config: pg.PoolConfig) => {
+        const p = new pg.Pool(config);
+        // A dropped idle connection must not crash the server; the pool replaces it.
+        p.on('error', (err) => console.error('[DB] Idle Postgres connection error:', err.message));
+        // Every connection works in the app's own schema. Queued before any other query on it.
+        p.on('connect', (client) => {
+          client.query(`SET search_path TO "${schema}"`).catch((err) => console.error('[DB] search_path:', err.message));
+        });
+        return p;
+      };
+      const plan = postgresPoolPlan(databaseUrl);
+      let pool = openPool(plan.config);
+      let wrapped = wrapPostgres(pool);
+      dbTlsStatus = plan.tls;
       try {
-        await wrapped.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+        try {
+          await wrapped.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+        } catch (err: any) {
+          if (!plan.mayFallBack || !isTlsVerificationError(err)) throw err;
+          // Keep the site up on an encrypted but unchecked connection, and say so loudly.
+          const reason = String(err?.code || err?.message || 'certificate check failed').slice(0, 160);
+          console.error(`[DB SECURITY] Database certificate could not be verified (${reason}); continuing WITHOUT verification. Set DATABASE_CA_CERT, or DATABASE_SSL_STRICT=true to refuse.`);
+          await pool.end().catch(() => {});
+          pool = openPool(postgresPoolPlan(databaseUrl, { insecure: true }).config);
+          wrapped = wrapPostgres(pool);
+          dbTlsStatus = { mode: 'unverified', source: plan.tls.source, fallbackReason: reason };
+          await wrapped.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+        }
         await initSchemaAndSeed(wrapped);
         // Second lock on top of the private schema: row level security with no policies, so the
         // Supabase API roles see nothing even if they were ever granted access. The app connects as
@@ -244,7 +340,7 @@ export async function getDb(): Promise<Db> {
  */
 export const ID_SEQUENCES: Record<string, number> = { providers: 99, listings: 0, leads: 0, bookings: 0, reviews: 0 };
 
-async function syncIdSequences(database: DbQueryable): Promise<void> {
+export async function syncIdSequences(database: DbQueryable): Promise<void> {
   for (const [table, floor] of Object.entries(ID_SEQUENCES)) {
     const seq = `${table}_id_seq`;
     await database.exec(`CREATE SEQUENCE IF NOT EXISTS ${seq}`);
@@ -259,7 +355,7 @@ async function syncIdSequences(database: DbQueryable): Promise<void> {
   }
 }
 
-async function initSchemaAndSeed(database: DbQueryable) {
+async function initSchemaAndSeed(database: Db) {
   // Create base tables in Postgres
   await database.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -849,4 +945,5 @@ async function initSchemaAndSeed(database: DbQueryable) {
 
   await syncIdSequences(database);
   await installRealtimeSchema(database);
+  await runMigrations(database);
 }

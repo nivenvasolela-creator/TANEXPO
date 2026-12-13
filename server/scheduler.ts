@@ -1,6 +1,7 @@
 import { retryPayouts } from './payments/service.js';
 import { createRebookSuggestions } from './smart.js';
 import { getDb } from './db.js';
+import { runLicenceJobs } from './licences.js';
 import { getDarDateStr, getDarHour, getDarWeekday, isDarQuietHours } from './config.js';
 import {
   digestTemplate,
@@ -34,6 +35,8 @@ export interface JobRunSummary {
   tripReminders: number;
   digests: number;
   rebookNudges: number;
+  licenceReminders: number;
+  licencesExpired: number;
 }
 
 async function linkedProviderIds(): Promise<number[]> {
@@ -70,8 +73,17 @@ export async function runScheduledJobs(
     quoteExpiryReminders: 0,
     tripReminders: 0,
     digests: 0,
-    rebookNudges: 0
+    rebookNudges: 0,
+    licenceReminders: 0,
+    licencesExpired: 0
   };
+  // Licences first: an expired licence loses Verified whatever the hour (reminders wait for daytime).
+  const lic = await runLicenceJobs(now).catch((err) => {
+    console.error('[Scheduler] Licence check failed:', err?.message || err);
+    return { reminders: 0, expired: 0 };
+  });
+  summary.licenceReminders = lic.reminders;
+  summary.licencesExpired = lic.expired;
   if (summary.quietHours) return summary;
 
   const providerIds = await linkedProviderIds();

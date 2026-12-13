@@ -104,6 +104,9 @@ Why: the product already does more than a first customer needs. What it lacks is
 
 ## E. Prioritized backlog
 
+**Status 2026-12-13:** E1 (CI), E2 (database TLS, with a reported fallback), E3 + E4 (recovery backup with a tested restore drill, numbered migrations), E5 (payments made outside TANEXPO) and E9 (licence record with expiry) are built and tested on branch `claude/trusting-ride-17euiv`. While doing E3 we found the old backup left out every money table and all password hashes, so it could not have restored the business. E6, E7, E11 and E12 need Niven.
+
+
 P0 = before any real money or more than 10 operators. P1 = before 50 operators. P2 = before leaving Tanzania. Effort is in focused engineering days (ESTIMATE).
 
 | # | Pri | Problem | Solution | Depends on | Acceptance criteria | Tests | Risk | Effort |

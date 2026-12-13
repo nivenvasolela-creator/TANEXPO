@@ -3,6 +3,7 @@ import { Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { TwoFactorCard } from '../shared/TwoFactorCard';
+import { OfflinePaymentsDesk } from './OfflinePaymentsDesk';
 import { WhatsAppCheck } from './WhatsAppCheck';
 
 /**
@@ -12,6 +13,8 @@ import { WhatsAppCheck } from './WhatsAppCheck';
  */
 
 interface Desk {
+  recoveryBackupReady?: boolean;
+  databaseTls?: { kind: string; mode: 'verified' | 'unverified' | 'none'; source: string; fallbackReason?: string };
   payouts: { id: string; bookingId: number; providerName: string; amountTZS: number; rail: string | null; account: string | null; accountName: string | null; status: string; lastError?: string; createdAt: string }[];
   refunds: { id: string; bookingId: number; bookingRef: string; providerName: string; amountTZS: number; reason: string; rail: string; msisdn: string; createdAt: string }[];
   ledger: { balanced: boolean; commissionTZS: number; subscriptionsTZS: number; promotionsTZS: number; refundsOwedTZS: number };
@@ -22,9 +25,10 @@ interface Desk {
   errors: { id: number; source: string; message: string; url: string | null; created_at: string }[];
 }
 
-type Section = 'money' | 'operators' | 'shoots' | 'partners' | 'whatsapp' | 'errors' | 'security';
+type Section = 'money' | 'offline' | 'operators' | 'shoots' | 'partners' | 'whatsapp' | 'errors' | 'security';
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'money', label: 'Payouts & refunds' },
+  { id: 'offline', label: 'Paid to operators' },
   { id: 'operators', label: 'Commission deals' },
   { id: 'shoots', label: 'Shoots' },
   { id: 'partners', label: 'Partner offers' },
@@ -355,8 +359,28 @@ export const AdminDeskModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
             </>
           )}
 
+          {section === 'security' && desk?.databaseTls && (
+            <div className={box}>
+              <p className="font-semibold text-sm">Database connection</p>
+              {desk.databaseTls.kind !== 'postgres' ? (
+                <p className="text-sm text-[#6B7A72]">Built-in database on this server (no network connection to protect).</p>
+              ) : desk.databaseTls.mode === 'verified' ? (
+                <p className="text-sm text-[#1F6B45] dark:text-[#7FD3A4]">Encrypted and the database's certificate is checked.</p>
+              ) : desk.databaseTls.mode === 'unverified' ? (
+                <p className="text-sm text-[#B4591A]">
+                  Encrypted, but the database's certificate is NOT checked
+                  {desk.databaseTls.fallbackReason ? ' (the check failed, so the server continued without it)' : ''}. Set{' '}
+                  <span className="font-mono" data-no-translate>DATABASE_CA_CERT</span> or ask Claude to look at it.
+                </p>
+              ) : (
+                <p className="text-sm text-[#B4591A]">Not encrypted. Only acceptable for a database on the same machine.</p>
+              )}
+            </div>
+          )}
+          {section === 'security' && desk && <RecoveryBackupCard ready={Boolean(desk.recoveryBackupReady)} />}
           {section === 'security' && <TwoFactorCard />}
           {section === 'whatsapp' && <WhatsAppCheck />}
+          {section === 'offline' && <OfflinePaymentsDesk />}
 
           {desk && section === 'errors' && (
             <>
@@ -380,6 +404,68 @@ export const AdminDeskModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           )}
         </div>
       </div>
+    </div>
+  );
+};
+
+/** Encrypted full backup (accounts, bookings, payments, ledger). Restore steps: docs/BACKUPS.md. */
+const RecoveryBackupCard: React.FC<{ ready: boolean }> = ({ ready }) => {
+  const { apiFetch } = useApp();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const download = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await apiFetch('/api/admin/backup/full', { method: 'POST', body: JSON.stringify({ password }) });
+      if (!r.ok) {
+        setMsg(((await r.json().catch(() => ({}))) as any).error || 'Backup failed.');
+        return;
+      }
+      const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'tanexpo-recovery.txbk';
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setPassword('');
+      setMsg('Downloaded. Keep it somewhere safe, away from the key.');
+    } catch {
+      setMsg('No connection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={box}>
+      <p className="font-semibold text-sm">Recovery backup</p>
+      {ready ? (
+        <>
+          <p className="text-xs text-[#6B7A72]">
+            Everything needed to bring TANEXPO back if the database is lost: accounts, bookings, payments, the ledger. The file is encrypted; photos and videos are not included. Take one before every update and at least once a week.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Your password"
+              autoComplete="current-password"
+              className={`${input} flex-1 min-w-[160px]`}
+            />
+            <button type="button" disabled={busy || !password} onClick={() => void download()} className={`${small} bg-[#284435] text-white`}>
+              Download
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="text-xs text-[#B4591A]">
+          Not switched on. Set <span className="font-mono" data-no-translate>BACKUP_ENCRYPTION_KEY</span> on the server (a long random phrase kept in a password manager), then reload.
+        </p>
+      )}
+      {msg && <p className="text-xs" role="status">{msg}</p>}
     </div>
   );
 };

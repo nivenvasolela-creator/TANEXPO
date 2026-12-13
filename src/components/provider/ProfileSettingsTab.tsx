@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { PageHeader } from './PageHeader';
 import { BusinessMediaManager } from './ListingMediaManager';
 import { TwoFactorCard } from '../shared/TwoFactorCard';
+import { LicenceCard } from './LicenceCard';
 import { 
   Building2, 
   ShieldCheck, 
@@ -24,7 +25,6 @@ export const ProfileSettingsTab: React.FC = () => {
   const [tagline, setTagline] = useState(currentProvider?.tagline || '');
   const [location, setLocation] = useState(currentProvider?.location || '');
   const [officeAddress, setOfficeAddress] = useState(currentProvider?.officeAddress || '');
-  const [talaLicense, setTalaLicense] = useState(currentProvider?.talaLicense || '');
   const [phone, setPhone] = useState(currentProvider?.phone || '');
   const [email, setEmail] = useState(currentProvider?.email || '');
   const [showContactAfterBooking, setShowContactAfterBooking] = useState<boolean>(
@@ -50,7 +50,6 @@ export const ProfileSettingsTab: React.FC = () => {
       tagline,
       location,
       officeAddress,
-      talaLicense,
       phone,
       email,
       showContactAfterBooking,
@@ -66,7 +65,7 @@ export const ProfileSettingsTab: React.FC = () => {
     <div className="max-w-3xl space-y-6">
       <PageHeader
         title="Profile & licences"
-        hint="Your public page, TALA licence and contacts."
+        hint="Your public page, licence and contacts."
         badge={isSaved ? (
           <span className="flex items-center gap-1 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -78,6 +77,8 @@ export const ProfileSettingsTab: React.FC = () => {
       <div className="bg-white dark:bg-[#152019] p-5 sm:p-8 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs">
         <BusinessMediaManager provider={currentProvider} />
       </div>
+
+      <LicenceCard providerId={currentProvider.id} fallbackNumber={currentProvider.talaLicense} />
 
       <form onSubmit={handleSubmit} className="bg-white dark:bg-[#152019] p-6 sm:p-8 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs space-y-5 transition-colors">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -92,16 +93,7 @@ export const ProfileSettingsTab: React.FC = () => {
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-[#284435] dark:text-[#EDF3EF]">TALA Tourism License *</label>
-            <input
-              type="text"
-              required
-              value={talaLicense}
-              onChange={(e) => setTalaLicense(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DED5C6] dark:border-[#2A3E31] bg-white dark:bg-[#101914] text-[#1F2A24] dark:text-[#EDF3EF] focus:outline-hidden font-mono"
-            />
-          </div>
+
         </div>
 
         <div className="space-y-1">

@@ -120,3 +120,11 @@ payout waiting for an account, retry after decline, already paid, ledger balance
 - `POST /api/leads/:id/pay-link` (operator or admin; needs a quote) returns a link `/pay/<token>`, a ready message (English or Swahili) and a `wa.me` link to send it from the operator's own WhatsApp. The token is random (18 bytes), stored on the lead, and reused.
 - `GET /api/pay/:token` is public but shows only the quote, package, date, group size, operator name and the customer's first name. `POST /api/pay/:token/claim` (signed-in traveler) attaches the request to that account; a link already claimed by someone else answers 403.
 - The traveler then books and pays exactly as with any quote: the server takes the amount from the stored quote, never from the link or the browser. A quoted custom request with no package can be booked too (charged at the quote total).
+
+## Payments made outside TANEXPO (2026-12-13)
+
+Most travelers will still pay operators in cash, by bank transfer or M-Pesa to the operator's own number. The operator records it on the booking (Bookings > Record a payment: amount, method, reference, date). Nothing changes until an admin checks it in Money desk > **Paid to operators** and approves it. Operators can never settle their own bookings.
+
+Approval, in one transaction: adds the amount to the booking's paid totals (deposit or full; the trip can then be completed and reviewed), books TANEXPO's fee on that part as owed by the operator (`operator_payable:<id>` debit, `platform_fee_revenue` credit; no cash account moves because the money is with the operator), adds a "Received by operator" record to the operator's Financials, and writes an `audit_log` row. The fee is in proportion to the part; the part that completes the booking takes exactly what is left, so the total fee equals the booking's fee.
+
+Rules: amount in whole shillings, never more than what is still unpaid (counting payments waiting to be checked); a reference is required except for cash; one reference cannot be used twice by the same operator; date not in the future; rejecting needs a reason; a waiting payment can be withdrawn by the operator. Money desk > Payouts & refunds shows how much each operator owes. Collecting that fee (netting it against payouts, or an invoice) is not automated yet. Tests: `scripts/recovery-test.mjs` (first half).

@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import crypto from 'crypto';
-import { getDb } from './db.js';
+import { getDb, databaseTlsStatus } from './db.js';
+import { backupKeyConfigured } from './backup.js';
 import { requireAuth, requireRole, messageLimiter, catalogWriteLimiter, hashPassword } from './auth.js';
 import { getGatewayAdapter } from './payments/gateways.js';
 import { idempotencyKeyFor, readPayer, startIntent } from './payments/routes.js';
@@ -420,6 +421,8 @@ businessRouter.get('/admin/desk', ...adminOnly, async (_req: Request, res: Respo
       .map((a) => ({ providerId: Number(a.account.split(':')[1]), owesTZS: a.balanceTZS }));
     const revenue = (name: string) => -(ledger.accounts.find((a) => a.account === name)?.balanceTZS || 0);
     res.json({
+      databaseTls: { kind: db.kind, ...databaseTlsStatus() },
+      recoveryBackupReady: backupKeyConfigured(),
       payouts: payouts.rows.map((p) => ({
         id: p.id,
         bookingId: p.booking_id,

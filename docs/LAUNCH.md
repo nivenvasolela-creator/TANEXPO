@@ -16,6 +16,11 @@ These were pasted into chat sessions, so treat them as known to others. Make a n
 
 Then turn on **two-step login** for the admin account: account menu > Money desk > Security.
 
+### 1b. Backups and database security (15 minutes)
+
+- [ ] Set `BACKUP_ENCRYPTION_KEY` in Northflank (a long random phrase; keep it in a password manager, not with the backups). Then Money desk > Security > Recovery backup > Download, and store the file in Google Drive. Repeat before every update and weekly. Details: `docs/BACKUPS.md`.
+- [ ] After the next deploy, open Money desk > Security > Database connection. If it says "the database's certificate is checked", set `DATABASE_SSL_STRICT=true` in Northflank. If it says NOT checked, tell Claude what Money desk > Errors shows.
+
 ### 2. Set the new prices in Northflank (5 minutes)
 
 - [ ] `COMMISSION_RATE=0.12` (or delete the variable: 12% is now the default). If it still says `0.15`, operators on the Free plan pay 15%.
