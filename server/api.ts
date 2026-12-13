@@ -42,6 +42,10 @@ import {
   initialTransactions
 } from '../src/data/initialData.js';
 import { estimateTripTZS } from '../src/utils/pricing.js';
+import { commissionRateFor, getFreeCommissionRate, maybeEnrollFounding, planLimits } from './billing.js';
+import { businessRouter } from './business.js';
+import { bookingPaid, createCancellationRefund } from './payments/service.js';
+import { daysUntilTrip, refundShare, refundSplit, type CancelledBy } from '../src/utils/billing.js';
 import { paymentsRouter } from './payments/routes.js';
 import { releaseWaitingPayouts } from './payments/service.js';
 
@@ -66,17 +70,6 @@ const VALID_VERIFICATION_STATUSES = new Set([
   'incomplete'
 ]);
 
-function getCommissionRate(): number {
-  const raw = process.env.COMMISSION_RATE;
-  if (raw !== undefined && raw !== '') {
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
-      return parsed;
-    }
-  }
-  return 0.15;
-}
-
 function isNonEmptyString(val: unknown, maxLen = 500): val is string {
   return typeof val === 'string' && val.trim().length > 0 && val.trim().length <= maxLen;
 }
@@ -98,6 +91,19 @@ function isValidEmail(val: string): boolean {
 function getUserProviderId(user: NonNullable<Request['authUser']>): number | null {
   const pid = user.providerProfile?.providerId;
   return parsePositiveInt(pid);
+}
+
+/** The Free plan allows a few active packages; Pro and Business are unlimited. */
+async function packageLimitError(providerId: number, exceptListingId: number | null): Promise<string | null> {
+  const db = await getDb();
+  const limits = await planLimits(db, providerId);
+  if (limits.maxActivePackages === null) return null;
+  const r = await db.query<any>(
+    `SELECT COUNT(*)::int AS n FROM listings WHERE provider_id = $1 AND COALESCE(data->>'active', 'true') <> 'false' AND id <> $2`,
+    [providerId, exceptListingId ?? 0]
+  );
+  if (Number(r.rows[0]?.n || 0) < limits.maxActivePackages) return null;
+  return `The Free plan includes ${limits.maxActivePackages} active packages. Pause one, or upgrade to Pro for unlimited packages.`;
 }
 
 function isFutureBookingDate(dateStr: unknown): boolean {
@@ -369,6 +375,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
           JSON.stringify(newProviderObj)
         ]
       );
+      await maybeEnrollFounding(db, pId);
     }
 
     await db.query(
@@ -610,7 +617,7 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
       await tx.query('DELETE FROM app_sessions WHERE user_id = $1', [authUser.id]);
       await tx.query('DELETE FROM saved_providers WHERE user_id = $1', [authUser.id]);
 
-      if (authUser.role === 'provider') {
+      if (authUser.role === 'provider' && !authUser.staffOf) {
         const pid = getUserProviderId(authUser);
         if (pid) {
           const pRes = await tx.query<any>('SELECT data FROM providers WHERE id = $1', [pid]);
@@ -701,7 +708,7 @@ apiRouter.get('/config', (_req: Request, res: Response) => {
     seedDemoCatalog: isSeedDemoCatalogEnabled(),
     whatsappEnabled: isWhatsAppEnabled(),
     geoapifyKey: getGeoapifyKey(),
-    commissionRate: getCommissionRate(),
+    commissionRate: getFreeCommissionRate(),
     paymentGateway: getPaymentGateway()
   });
 });
@@ -1495,6 +1502,15 @@ apiRouter.post(
           return;
         }
 
+        const becomesActive = body.active !== undefined ? Boolean(body.active) : existingRow.data.active ?? true;
+        if (authUser.role !== 'admin' && becomesActive && existingRow.data.active === false) {
+          const limitError = await packageLimitError(existingRow.provider_id, existingId);
+          if (limitError) {
+            res.status(403).json({ error: limitError });
+            return;
+          }
+        }
+
         const updatedListing = {
           ...existingRow.data,
           id: existingId,
@@ -1537,6 +1553,14 @@ apiRouter.post(
       if (!provExists.rows.length) {
         res.status(404).json({ error: 'Provider not found' });
         return;
+      }
+
+      if (authUser.role !== 'admin' && body.active !== false) {
+        const limitError = await packageLimitError(targetProviderId, null);
+        if (limitError) {
+          res.status(403).json({ error: limitError });
+          return;
+        }
       }
 
       const nextIdRes = await db.query<any>(
@@ -2141,7 +2165,8 @@ apiRouter.post(
       }
 
       // Compute pricing, commission, and net payout strictly on the server (ignore client amounts)
-      const commissionRate = getCommissionRate();
+      // Each operator's own rate: their plan, founding deal or an admin-set rate.
+      const commissionRate = await commissionRateFor(db, Number(listingRow.provider_id));
       // Respect the package's pricing unit (per person / couple / vehicle / group).
       const listingBaseTotal = Math.round(
         estimateTripTZS(Number(listingRow.data.priceTZS), String(listingRow.data.unit || 'per person'), groupSize)
@@ -2175,6 +2200,7 @@ apiRouter.post(
         amountTZS,
         commissionTZS,
         netPayoutTZS,
+        commissionRate,
         status: 'Upcoming' as const,
         ...(getPaymentGateway() !== 'none' ? { paymentStatus: 'awaiting_payment' } : {}),
         referenceCode: refCode,
@@ -2219,6 +2245,37 @@ apiRouter.post(
     }
   }
 );
+
+/** What the traveler would get back if this booking were cancelled now (shown before they confirm). */
+apiRouter.get('/bookings/:id/cancellation-quote', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Invalid booking ID' });
+      return;
+    }
+    const authUser = req.authUser!;
+    const db = await getDb();
+    const row = (await db.query<any>('SELECT provider_id, tourist_user_id, data FROM bookings WHERE id = $1', [id])).rows[0];
+    if (!row) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    const isTourist = authUser.role === 'tourist' && row.tourist_user_id === authUser.id;
+    const isOperator = authUser.role === 'provider' && row.provider_id === getUserProviderId(authUser);
+    if (!isTourist && !isOperator && authUser.role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    const by: CancelledBy = isTourist ? 'traveler' : isOperator ? 'operator' : 'admin';
+    const days = daysUntilTrip(row.data?.date);
+    const { share, rule } = refundShare(by, days);
+    const paid = typeof row.data?.paidTZS === 'number' ? bookingPaid(row.data) : { paidTZS: 0, paidFeeTZS: 0 };
+    res.json({ paidTZS: paid.paidTZS, refundTZS: refundSplit(paid.paidTZS, paid.paidFeeTZS, share).amountTZS, share, rule, daysUntilTrip: days });
+  } catch {
+    res.status(500).json({ error: 'Could not work out the refund' });
+  }
+});
 
 apiRouter.put('/bookings/:id', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
@@ -2268,6 +2325,11 @@ apiRouter.put('/bookings/:id', requireAuth, messageLimiter, async (req: Request,
       }
     }
 
+    if (body.status && (row.status === 'Cancelled' || (row.status === 'Completed' && body.status !== row.status))) {
+      res.status(409).json({ error: `This booking is already ${String(row.status).toLowerCase()}` });
+      return;
+    }
+
     if (body.status === 'Completed' && isFutureBookingDate(row.data?.date)) {
       res.status(409).json({
         error: 'Cannot mark a future trip as Completed before its departure date'
@@ -2284,6 +2346,10 @@ apiRouter.put('/bookings/:id', requireAuth, messageLimiter, async (req: Request,
         res.status(409).json({ error: 'This booking has no recorded payment yet, so it cannot be completed' });
         return;
       }
+      if (typeof row.data?.paidTZS === 'number' && row.data.paidTZS < Number(row.data.amountTZS || 0)) {
+        res.status(409).json({ error: 'Only a deposit has been paid. The balance must be paid before the trip is completed.' });
+        return;
+      }
     }
 
     const updatedBooking = {
@@ -2297,13 +2363,21 @@ apiRouter.put('/bookings/:id', requireAuth, messageLimiter, async (req: Request,
         : {})
     };
 
-    await db.query('UPDATE bookings SET status = $1, data = $2 WHERE id = $3', [
-      updatedBooking.status,
-      JSON.stringify(updatedBooking),
-      id
-    ]);
+    // Cancelling a paid booking queues a refund under the cancellation policy, in the same transaction.
+    const cancelling = body.status === 'Cancelled' && row.status !== 'Cancelled';
+    const cancelledBy: CancelledBy = isTouristOwner && !isAdmin ? 'traveler' : isAdmin ? (body.cancelledBy === 'traveler' ? 'traveler' : 'admin') : 'operator';
+    let refund: { refundTZS: number; rule: string } | null = null;
+    const saved = await db.transaction(async (tx) => {
+      await tx.query('UPDATE bookings SET status = $1, data = $2 WHERE id = $3', [
+        updatedBooking.status,
+        JSON.stringify(cancelling ? { ...updatedBooking, cancelledBy, cancelledAt: new Date().toISOString() } : updatedBooking),
+        id
+      ]);
+      if (cancelling) refund = await createCancellationRefund(tx, id, cancelledBy);
+      return (await tx.query<any>('SELECT data FROM bookings WHERE id = $1', [id])).rows[0].data;
+    });
 
-    res.json({ success: true, booking: updatedBooking });
+    res.json({ success: true, booking: saved, ...(refund ? { refund } : {}) });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to update booking' });
   }
@@ -2864,6 +2938,7 @@ apiRouter.post(
 apiRouter.use(mediaRouter);
 apiRouter.use('/whatsapp', whatsappRouter);
 apiRouter.use('/payments', paymentsRouter);
+apiRouter.use(businessRouter);
 
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found' });

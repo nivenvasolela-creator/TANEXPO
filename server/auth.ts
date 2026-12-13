@@ -14,6 +14,8 @@ export interface AuthUser {
   providerProfile: any;
   createdAt: string;
   token: string;
+  /** Set for staff logins: the operator business they work for (they cannot change payouts or billing). */
+  staffOf?: number | null;
 }
 
 declare global {
@@ -124,7 +126,7 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
   }
 
   const userRes = await db.query<any>(
-    'SELECT id, email, phone, name, role, tourist_profile, provider_profile, created_at FROM users WHERE id = $1',
+    'SELECT id, email, phone, name, role, tourist_profile, provider_profile, created_at, staff_of_provider FROM users WHERE id = $1',
     [sessionRow.user_id]
   );
   if (!userRes.rows.length) return null;
@@ -139,7 +141,8 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
     touristProfile: row.tourist_profile,
     providerProfile: row.provider_profile,
     createdAt: row.created_at,
-    token
+    token,
+    staffOf: row.staff_of_provider ?? null
   };
 }
 

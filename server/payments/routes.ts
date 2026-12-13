@@ -4,7 +4,8 @@ import { requireAuth, requireRole, messageLimiter } from '../auth.js';
 import { normalizePhone } from '../phone.js';
 import { getPaymentGateway } from '../config.js';
 import { checkAzamLogin, GatewayRefusedError, getGatewayAdapter, MOBILE_RAILS, signMockPayload, webhookTokenMatches, type MobileRail } from './gateways.js';
-import { applyGatewayEvent, ledgerSummary, newId, publicIntent } from './service.js';
+import { applyGatewayEvent, bookingPaid, ledgerSummary, newId, publicIntent } from './service.js';
+import { nextPaymentPart, type PayChoice } from '../../src/utils/billing.js';
 
 export const paymentsRouter = express.Router();
 
@@ -98,8 +99,16 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
       res.status(409).json({ error: 'This booking was cancelled' });
       return;
     }
-    const paid = await db.query('SELECT 1 FROM transactions WHERE booking_id = $1 LIMIT 1', [bookingId]);
-    if (paid.rows.length) {
+    const amountTotal = Math.round(Number(booking.data?.amountTZS));
+    const feeTotal = Math.round(Number(booking.data?.commissionTZS));
+    const operatorTotal = Math.round(Number(booking.data?.netPayoutTZS));
+    if (!(amountTotal > 0) || feeTotal < 0 || operatorTotal < 0 || feeTotal + operatorTotal !== amountTotal) {
+      res.status(409).json({ error: 'This booking has no valid price. Ask the operator to send a quote.' });
+      return;
+    }
+    const paidSoFar = bookingPaid(booking.data);
+    const legacyPaid = await db.query('SELECT 1 FROM transactions WHERE booking_id = $1 LIMIT 1', [bookingId]);
+    if (paidSoFar.paidTZS >= amountTotal || (legacyPaid.rows.length && typeof booking.data?.paidTZS !== 'number')) {
       res.status(409).json({ error: 'This booking is already paid' });
       return;
     }
@@ -112,27 +121,99 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
       return;
     }
 
-    const amount = Math.round(Number(booking.data?.amountTZS));
-    const fee = Math.round(Number(booking.data?.commissionTZS));
-    const operatorShare = Math.round(Number(booking.data?.netPayoutTZS));
-    if (!(amount > 0) || fee < 0 || operatorShare < 0 || fee + operatorShare !== amount) {
-      res.status(409).json({ error: 'This booking has no valid price. Ask the operator to send a quote.' });
+    // Deposit (30%) or the rest; above the mobile-money limit the trip is paid in several pushes.
+    const choice: PayChoice = body.choice === 'deposit' ? 'deposit' : 'full';
+    const part = nextPaymentPart(
+      { amountTZS: amountTotal, commissionTZS: feeTotal, paidTZS: paidSoFar.paidTZS, paidFeeTZS: paidSoFar.paidFeeTZS },
+      choice,
+      adapter.maxCollectionTZS
+    );
+    if (!part) {
+      res.status(409).json({ error: 'This booking is already paid' });
       return;
     }
+    const partName = paidSoFar.paidTZS === 0 ? (part.completes ? 'full' : choice === 'deposit' ? 'deposit' : 'instalment') : part.completes ? 'balance' : 'instalment';
+    await startIntent(req, res, {
+      key,
+      bookingId,
+      providerId: booking.provider_id,
+      rail,
+      msisdn,
+      amount: part.amountTZS,
+      fee: part.feeTZS,
+      operatorShare: part.operatorTZS,
+      purpose: 'booking',
+      meta: { part: partName }
+    });
+  } catch {
+    res.status(500).json({ error: 'Could not start the payment' });
+  }
+});
+
+/** Validates the payer's network and number (shared by every kind of payment). */
+export function readPayer(body: any): { rail: MobileRail; msisdn: string } | { error: string } {
+  const rail = String(body?.rail || '') as MobileRail;
+  if (!(MOBILE_RAILS as readonly string[]).includes(rail)) return { error: 'Choose M-Pesa, Mixx by Yas, Airtel Money or HaloPesa' };
+  const msisdn = normalizePhone(body?.msisdn);
+  if (!msisdn || !/^\+255[67]\d{8}$/.test(msisdn)) return { error: 'Enter a Tanzanian mobile number, e.g. 0754 123 456' };
+  return { rail, msisdn };
+}
+
+/** Returns an earlier request made with the same Idempotency-Key, or an error, or the key to use. */
+export async function idempotencyKeyFor(req: Request, res: Response): Promise<string | null> {
+  const key = String(req.get('idempotency-key') || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(key)) {
+    res.status(400).json({ error: 'Idempotency-Key header is required' });
+    return null;
+  }
+  const db = await getDb();
+  const same = await db.query<any>('SELECT * FROM payment_intents WHERE payer_user_id = $1 AND idempotency_key = $2', [req.authUser!.id, key]);
+  if (same.rows.length) {
+    res.json({ intent: publicIntent(same.rows[0]), replay: true });
+    return null;
+  }
+  return key;
+}
+
+/**
+ * Creates a payment request and sends the push prompt to the payer's phone. The amount is always
+ * decided by the caller on the server. Answers within a few seconds (the gateway can be slow).
+ */
+export async function startIntent(
+  req: Request,
+  res: Response,
+  o: {
+    key: string;
+    bookingId: number;
+    providerId: number;
+    rail: MobileRail;
+    msisdn: string;
+    amount: number;
+    fee: number;
+    operatorShare: number;
+    purpose: 'booking' | 'subscription' | 'promotion';
+    meta?: Record<string, unknown>;
+  }
+): Promise<void> {
+  {
+    const adapter = getGatewayAdapter()!;
+    const db = await getDb();
+    const user = req.authUser!;
+    const { key, bookingId, rail, msisdn } = o;
+    const amount = o.amount;
     if (adapter.maxCollectionTZS && amount > adapter.maxCollectionTZS) {
       res.status(409).json({
-        error: `Mobile money takes at most TZS ${adapter.maxCollectionTZS.toLocaleString('en-US')} per payment. Ask the operator about paying a deposit.`
+        error: `Mobile money takes at most TZS ${adapter.maxCollectionTZS.toLocaleString('en-US')} per payment.`
       });
       return;
     }
-
     const id = newId('pi');
     const at = nowIso();
     await db.query(
       `INSERT INTO payment_intents (id, booking_id, provider_id, payer_user_id, idempotency_key, gateway, rail, msisdn,
-         amount_tzs, fee_tzs, operator_tzs, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $12)`,
-      [id, bookingId, booking.provider_id, user.id, key, adapter.name, rail, msisdn, amount, fee, operatorShare, at]
+         amount_tzs, fee_tzs, operator_tzs, status, created_at, updated_at, purpose, meta)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $12, $13, $14)`,
+      [id, bookingId, o.providerId, user.id, key, adapter.name, rail, msisdn, amount, o.fee, o.operatorShare, at, o.purpose, JSON.stringify(o.meta || {})]
     );
     // AzamPay's sandbox takes ~40 s to accept a request; phones on mobile data give up long before.
     // So the request runs in the background: answer within a few seconds either way, and the app
@@ -163,10 +244,8 @@ paymentsRouter.post('/intents', requireAuth, messageLimiter, async (req: Request
     await Promise.race([start, new Promise((r) => setTimeout(r, 8000))]);
     const row = (await db.query<any>('SELECT * FROM payment_intents WHERE id = $1', [id])).rows[0];
     res.status(201).json({ intent: publicIntent(row) });
-  } catch {
-    res.status(500).json({ error: 'Could not start the payment' });
   }
-});
+}
 
 /** Status of one payment request: the traveler who pays, the booking's operator, or an admin. */
 paymentsRouter.get('/intents/:id', requireAuth, async (req: Request, res: Response) => {
