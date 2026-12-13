@@ -164,7 +164,7 @@ export const OnboardingFlow: React.FC = () => {
             <div className="absolute left-5 right-5 bottom-4 text-white">
               <div className="flex items-center gap-2 mb-2">
                 <BrandMark size={30} />
-                <span className="font-serif font-bold text-lg">TAN<span className="text-[#E2B354]">EXPO</span></span>
+                <span className="font-serif font-bold text-lg">TAN<span className="text-[#E9903A]">EXPO</span></span>
               </div>
               <p className="font-serif text-2xl font-bold leading-tight">Tanzania, your way.</p>
               <p className="text-sm text-white/80">Trips with licensed local operators, booked direct.</p>

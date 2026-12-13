@@ -144,7 +144,7 @@ export const Header: React.FC = () => {
                   compactTitle ? 'is-out' : ''
                 }`}
               >
-                TAN<span className="text-[#B07A26] dark:text-[#E2B354]">EXPO</span>
+                TAN<span className="text-[#B4591A] dark:text-[#E9903A]">EXPO</span>
               </span>
               <span
                 aria-live="polite"

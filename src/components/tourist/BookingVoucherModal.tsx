@@ -49,7 +49,7 @@ export const BookingVoucherModal: React.FC = () => {
             <div className="flex items-center gap-2">
               <BrandMark size={32} tile={false} />
               <span className="font-serif text-2xl font-bold tracking-tight text-[#FAF7F2]">
-                TAN<span className="text-[#E2B354]">EXPO</span>
+                TAN<span className="text-[#E9903A]">EXPO</span>
               </span>
               <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-[#E8B94A] text-[#1E332A]">
                 Official Trip Voucher
