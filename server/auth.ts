@@ -264,6 +264,8 @@ export const reviewLimiter = perUserLimiter(60 * 60 * 1000, 20, 'Too many review
 /** Actions that check the account password (e.g. deleting the account): stop password guessing. */
 export const passwordCheckLimiter = perUserLimiter(15 * 60 * 1000, 5, 'Too many password attempts. Please try again in 15 minutes.');
 /** Creating or editing operator profiles and packages. */
+/** Authenticator-code checks (turning two-step login on): 10 tries per 15 minutes per user. */
+export const codeCheckLimiter = perUserLimiter(15 * 60 * 1000, 10, 'Too many code attempts. Please try again in 15 minutes.');
 export const catalogWriteLimiter = perUserLimiter(60 * 60 * 1000, 200, 'Too many changes. Please try again later.');
 
 export const registerRateLimiter = rateLimit({

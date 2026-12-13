@@ -206,6 +206,63 @@ ok((await call('GET', '/partner-offers')).body.offers.length === 1, 'travelers s
 await call('PUT', `/admin/partner-offers/${r.body.offer.id}`, { active: false }, admin);
 ok((await call('GET', '/partner-offers')).body.offers.length === 0, 'and not once it is switched off');
 
+// ---------------- Two-step login ----------------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32dec = (str) => { let bits = 0, v = 0; const out = []; for (const ch of str) { v = (v << 5) | B32.indexOf(ch); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+const totp = (secret, offset = 0) => {
+  const step = Math.floor(Date.now() / 30000) + offset;
+  const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32dec(secret)).update(c).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+};
+ok((await call('POST', '/auth/2fa/setup', { password: 'Passw0rd#2026x' }, t)).status === 403, 'travelers do not get two-step login');
+ok((await call('POST', '/auth/2fa/setup', { password: 'wrong-password' }, op3.token)).status === 401, 'setup needs the password');
+r = await call('POST', '/auth/2fa/setup', { password: 'Passw0rd#2026x' }, op3.token);
+const secret = r.body.secret;
+ok(r.status === 200 && /^[A-Z2-7]{32}$/.test(secret) && r.body.otpauthUrl.startsWith('otpauth://totp/'), 'setup gives a key for the authenticator app');
+ok((await call('POST', '/auth/2fa/enable', { code: '000000' }, op3.token)).status === 400, 'a wrong code does not turn it on');
+r = await call('POST', '/auth/2fa/enable', { code: totp(secret, -1) }, op3.token);
+ok(r.status === 200 && r.body.enabled === true, 'a correct code turns it on');
+r = await call('POST', '/auth/login', { emailOrPhone: op3.user.email, password: 'Passw0rd#2026x' });
+ok(r.status === 401 && r.body.needsOtp === true && !r.body.token, 'right password alone no longer signs in');
+r = await call('POST', '/auth/login', { emailOrPhone: op3.user.email, password: 'Passw0rd#2026x', otp: '123456' });
+ok(r.status === 401 && !r.body.token, 'a wrong code is refused');
+const code0 = totp(secret, 0);
+r = await call('POST', '/auth/login', { emailOrPhone: op3.user.email, password: 'Passw0rd#2026x', otp: code0 });
+ok(r.status === 200 && !!r.body.token, 'password + code signs in');
+r = await call('POST', '/auth/login', { emailOrPhone: op3.user.email, password: 'Passw0rd#2026x', otp: code0 });
+ok(r.status === 401, 'the same code cannot be used twice');
+const pp = { rail: 'M-Pesa', account: '0754 999 998', accountName: 'Payout Safaris', password: 'Passw0rd#2026x' };
+r = await call('PUT', `/providers/${op3.user.providerProfile.providerId}/payout-settings`, pp, op3.token);
+ok(r.status === 401 && r.body.needsOtp, 'changing the payout account needs a code too');
+r = await call('PUT', `/providers/${op3.user.providerProfile.providerId}/payout-settings`, { ...pp, otp: totp(secret, 1) }, op3.token);
+ok(r.status === 200, '...and works with one');
+
+// ---------------- Error reports ----------------
+ok((await call('POST', '/client-errors', { message: 'TypeError: x is undefined (call +255754123456)', url: '/' })).status === 204, 'the app can report an error from a phone');
+desk = await call('GET', '/admin/desk', null, admin);
+const rep = desk.body.errors.find((e) => e.source === 'client' && e.message.startsWith('TypeError'));
+ok(rep && !rep.message.includes('754123456'), 'admin sees it, with phone numbers removed');
+ok((await call('POST', '/client-errors', {})).status === 400, 'empty reports are refused');
+
+// ---------------- Pages Google and link previews can read ----------------
+const ROOT = B.replace(/\/api$/, '');
+let page = await (await fetch(ROOT + '/places/serengeti')).text();
+ok(page.includes('<title>Serengeti National Park') && page.includes('og:image') && page.includes('TouristAttraction'), 'place page has its own title, preview photo and structured data');
+page = await (await fetch(ROOT + `/operators/${l2.providerId}`)).text();
+ok(page.includes('Standard Safaris') && page.includes('TravelAgency'), 'operator page has its own title and structured data');
+ok(!page.includes('+255754000333') && !page.includes('@ex.com'), 'operator page never shows contact details');
+await call('PUT', `/admin/providers/${l2.providerId}/hidden`, { hidden: true }, admin);
+page = await (await fetch(ROOT + `/operators/${l2.providerId}`)).text();
+ok(!page.includes('Standard Safaris'), 'hidden operators get no page');
+let sm = await (await fetch(ROOT + '/sitemap.xml')).text();
+ok(sm.includes('/places/serengeti') && sm.includes(`/operators/${l1.providerId}<`) && !sm.includes(`/operators/${l2.providerId}<`), 'sitemap lists places and visible operators only');
+await call('PUT', `/admin/providers/${l2.providerId}/hidden`, { hidden: false }, admin);
+ok((await (await fetch(ROOT + '/robots.txt')).text()).includes('Sitemap:'), 'robots.txt points to the sitemap');
+page = await (await fetch(ROOT + '/places/%3Cscript%3E')).text();
+ok(!page.includes('<script>alert'), 'unknown places fall back to the normal app');
+
 const finalLedger = (await call('GET', '/payments/ledger', null, admin)).body;
 ok(finalLedger.balanced === true, 'books balance at the end');
 desk = await call('GET', '/admin/desk', null, admin);

@@ -3,6 +3,9 @@ import { useApp } from '../context/AppContext';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { PWAInstallButton } from './pwa/PWAControls';
 
+const AdminDeskModal = lazy(() =>
+  import('./admin/AdminDeskModal').then((m) => ({ default: m.AdminDeskModal }))
+);
 const AdminVerifyModal = lazy(() =>
   import('./admin/AdminVerifyModal').then((m) => ({ default: m.AdminVerifyModal }))
 );
@@ -24,7 +27,8 @@ import {
   Sun,
   Moon,
   Trash2,
-  X
+  X,
+  Wallet
 } from 'lucide-react';
 import { BrandMark } from './shared/BrandMark';
 import { useCompactTitle, useScrollCompact } from '../hooks/uiStores';
@@ -60,6 +64,8 @@ export const Header: React.FC = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isAdminVerifyOpen, setIsAdminVerifyOpen] = useState(false);
   const closeAdminVerify = useCallback(() => setIsAdminVerifyOpen(false), []);
+  const [isAdminDeskOpen, setIsAdminDeskOpen] = useState(false);
+  const closeAdminDesk = useCallback(() => setIsAdminDeskOpen(false), []);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -110,6 +116,11 @@ export const Header: React.FC = () => {
     {isAdminVerifyOpen && currentUser?.role === 'admin' && (
       <Suspense fallback={null}>
         <AdminVerifyModal onClose={closeAdminVerify} />
+      </Suspense>
+    )}
+    {isAdminDeskOpen && currentUser?.role === 'admin' && (
+      <Suspense fallback={null}>
+        <AdminDeskModal onClose={closeAdminDesk} />
       </Suspense>
     )}
     <header className="sticky top-0 z-40 glass glass-bar border-b transition-colors">
@@ -402,6 +413,19 @@ export const Header: React.FC = () => {
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>Verify operators</span>
+                    </button>
+                  )}
+                  {currentUser.role === 'admin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        setIsAdminDeskOpen(true);
+                      }}
+                      className="w-full min-h-[40px] text-left px-3.5 py-2 hover:bg-zinc-50 dark:hover:bg-[#1A2820] text-[#284435] dark:text-emerald-300 font-bold flex items-center gap-2 cursor-pointer"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Money desk</span>
                     </button>
                   )}
 

@@ -43,7 +43,9 @@ import {
 } from '../src/data/initialData.js';
 import { estimateTripTZS } from '../src/utils/pricing.js';
 import { commissionRateFor, getFreeCommissionRate, maybeEnrollFounding, planLimits } from './billing.js';
+import { twoFactorRouter, checkTotp, requireTotpIfEnabled } from './totp.js';
 import { businessRouter } from './business.js';
+import { errorsRouter } from './errors.js';
 import { bookingPaid, createCancellationRefund } from './payments/service.js';
 import { daysUntilTrip, refundShare, refundSplit, type CancelledBy } from '../src/utils/billing.js';
 import { paymentsRouter } from './payments/routes.js';
@@ -465,6 +467,19 @@ apiRouter.post('/auth/login', loginRateLimiter, loginAccountGlobalLimiter, login
     if (!valid) {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
+    }
+
+    // Two-step login: the password was right, now the authenticator code must be too.
+    if (row.totp_enabled) {
+      const otp = req.body?.otp;
+      if (!otp) {
+        res.status(401).json({ needsOtp: true, error: 'Enter the 6-digit code from your authenticator app' });
+        return;
+      }
+      if (!checkTotp(row.id, row.totp_secret, String(otp))) {
+        res.status(401).json({ needsOtp: true, error: 'That code is wrong or expired. Try the newest code.' });
+        return;
+      }
     }
 
     // Transparently migrate legacy unsalted SHA-256 hash to scrypt on successful login
@@ -1267,6 +1282,11 @@ apiRouter.put(
       const u = await db.query<any>('SELECT password_hash FROM users WHERE id = $1', [authUser.id]);
       if (!u.rows.length || typeof body.password !== 'string' || !(await verifyPassword(body.password, u.rows[0].password_hash)).valid) {
         res.status(403).json({ error: 'Password is incorrect' });
+        return;
+      }
+      const second = await requireTotpIfEnabled(req.authUser!.id, body.otp);
+      if (second.ok === false) {
+        res.status(401).json({ needsOtp: true, error: second.error });
         return;
       }
       const now = new Date().toISOString();
@@ -2939,6 +2959,8 @@ apiRouter.use(mediaRouter);
 apiRouter.use('/whatsapp', whatsappRouter);
 apiRouter.use('/payments', paymentsRouter);
 apiRouter.use(businessRouter);
+apiRouter.use(twoFactorRouter);
+apiRouter.use(errorsRouter);
 
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found' });

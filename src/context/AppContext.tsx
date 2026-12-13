@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Category,
   Provider,
@@ -33,6 +33,8 @@ export interface AuthActionResult {
   ok: boolean;
   error?: string;
   user?: User;
+  /** Sign-in: the password was right and the account needs its authenticator code. */
+  needsOtp?: boolean;
 }
 
 interface AppContextType {
@@ -85,7 +87,7 @@ interface AppContextType {
       inclusions: string[];
     };
   }) => Promise<AuthActionResult>;
-  login: (emailOrPhone: string, role: UserRole, password: string) => Promise<AuthActionResult>;
+  login: (emailOrPhone: string, role: UserRole, password: string, otp?: string) => Promise<AuthActionResult>;
   continueAsGuest: () => void;
   logout: () => void;
   deleteAccount: (password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -140,8 +142,8 @@ interface AppContextType {
   setCurrentView: (view: 'tourist' | 'provider') => void;
   touristTab: 'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance';
   setTouristTab: (tab: 'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance') => void;
-  providerTab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp';
-  setProviderTab: (tab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp') => void;
+  providerTab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan';
+  setProviderTab: (tab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan') => void;
   activeProviderId: number;
   setActiveProviderId: (id: number) => void;
   showUSDApprox: boolean;
@@ -390,7 +392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [touristTab, setTouristTab] = useState<'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance'>('explore');
   const [providerTab, setProviderTab] = useState<
-    'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp'
+    'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan'
   >('overview');
   const [activeProviderId, setActiveProviderId] = useState<number>(() => {
     if (currentUser?.providerProfile?.providerId) {
@@ -406,6 +408,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mapFocus, setMapFocus] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [selectedDestination, setSelectedDestination] = useState<DestinationPlace | null>(null);
+
+  // Shared links (/places/<id>, /operators/<id>) open that page once the catalog is in. The
+  // server already gave crawlers and link previews a readable copy of the same page.
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current || typeof window === 'undefined') return;
+    const m = window.location.pathname.match(/^\/(places|operators)\/([^/]+)\/?$/);
+    if (!m) {
+      deepLinkDone.current = true;
+      return;
+    }
+    if (m[1] === 'places') {
+      const d = initialDestinations.find((x) => x.id === decodeURIComponent(m[2]));
+      if (d) setSelectedDestination(d);
+    } else {
+      if (!catalogLoaded) return;
+      const p = providers.find((x) => x.id === Number(m[2]));
+      if (p) setSelectedProvider(p);
+    }
+    deepLinkDone.current = true;
+    window.history.replaceState(window.history.state, '', '/');
+  }, [catalogLoaded, providers]);
   const [inquiryPackage, setInquiryPackage] = useState<{ provider: Provider; listing: ListingPackage } | null>(null);
   const [activeVoucher, setActiveVoucher] = useState<Booking | null>(null);
   const [quoteBuilderLead, setQuoteBuilderLead] = useState<Lead | null>(null);
@@ -616,18 +640,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearPrivateState();
     }
 
+    // Light on mobile data: refresh every 30 s only while the app is on screen, and straight away
+    // when the person comes back to it (switching apps, unlocking the phone).
     const intervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       syncAll();
-    }, 10000);
+    }, 30000);
 
+    let lastFocusSync = 0;
     const handleFocus = () => {
+      if (document.visibilityState === 'hidden' || Date.now() - lastFocusSync < 5000) return;
+      lastFocusSync = Date.now();
       syncAll();
     };
     window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
 
     return () => {
       clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
     };
   }, [syncConfig, syncCatalog, syncAuthenticatedData, syncAll, apiFetch, clearPrivateState]);
 
@@ -822,18 +854,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login = async (
     emailOrPhone: string,
     _role: UserRole,
-    password: string
+    password: string,
+    otp?: string
   ): Promise<AuthActionResult> => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailOrPhone, password })
+        body: JSON.stringify(otp ? { emailOrPhone, password, otp } : { emailOrPhone, password })
       });
 
       const data = await res.json();
       if (!res.ok || !data.token || !data.user) {
-        return { ok: false, error: data.error || 'Invalid credentials' };
+        return { ok: false, error: data.error || 'Invalid credentials', needsOtp: !!data.needsOtp };
       }
 
       localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.token);

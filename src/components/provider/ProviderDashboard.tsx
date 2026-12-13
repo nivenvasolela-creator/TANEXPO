@@ -15,7 +15,8 @@ import {
   PanelLeftOpen,
   Menu,
   MoreHorizontal,
-  MessageCircle
+  MessageCircle,
+  Rocket
 } from 'lucide-react';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { FloatingTabBar, FloatingTab } from '../shared/FloatingTabBar';
@@ -25,7 +26,7 @@ import { useBackLayer } from '../../hooks/navHistory';
 import { useSwipeTabs } from '../../hooks/useSwipeTabs';
 import { expandBars, useCollapsingTitle } from '../../hooks/uiStores';
 
-const OPERATOR_ORDER = ['overview', 'leads', 'whatsapp', 'bookings', 'listings', 'financials', 'reviews', 'profile'] as const;
+const OPERATOR_ORDER = ['overview', 'leads', 'whatsapp', 'bookings', 'listings', 'financials', 'plan', 'reviews', 'profile'] as const;
 const OPERATOR_TITLES: Record<string, string> = {
   overview: 'Overview',
   leads: 'Leads',
@@ -33,6 +34,7 @@ const OPERATOR_TITLES: Record<string, string> = {
   bookings: 'Bookings',
   listings: 'Tour packages',
   financials: 'Financials',
+  plan: 'Plan & growth',
   reviews: 'Reviews',
   profile: 'Profile & licences'
 };
@@ -57,6 +59,9 @@ const FinancialsTab = lazy(() =>
 );
 const ReviewsTab = lazy(() =>
   import('./ReviewsTab').then((m) => ({ default: m.ReviewsTab }))
+);
+const PlanTab = lazy(() =>
+  import('./PlanTab').then((m) => ({ default: m.PlanTab }))
 );
 const ProfileSettingsTab = lazy(() =>
   import('./ProfileSettingsTab').then((m) => ({ default: m.ProfileSettingsTab }))
@@ -139,6 +144,7 @@ export const ProviderDashboard: React.FC = () => {
     { id: 'listings', label: 'Tour Packages', icon: Package, badge: pListings.length, sublabel: 'Inventory & Rates' },
     { id: 'bookings', label: 'Bookings & Trips', icon: CalendarCheck, badge: pBookings.length, sublabel: 'Confirmed Bookings' },
     { id: 'financials', label: 'Financials & Payouts', icon: BadgeDollarSign, sublabel: 'TZS Settlements' },
+    { id: 'plan', label: 'Plan & Growth', icon: Rocket, sublabel: 'Commission, Sponsored, staff' },
     { id: 'reviews', label: 'Reviews', icon: Star, sublabel: provider.reviewsCount > 0 ? `${provider.rating.toFixed(1)} Rating` : 'New' },
     { id: 'profile', label: 'Profile & Licenses', icon: Settings, sublabel: 'TALA Credentials' }
   ];
@@ -406,6 +412,7 @@ export const ProviderDashboard: React.FC = () => {
               {providerTab === 'reviews' && <ReviewsTab />}
               {providerTab === 'profile' && <ProfileSettingsTab />}
               {providerTab === 'whatsapp' && <WhatsAppTab />}
+              {providerTab === 'plan' && <PlanTab />}
             </Suspense>
           </ErrorBoundary>
           </div>

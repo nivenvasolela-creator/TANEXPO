@@ -23,6 +23,8 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { MessageThread } from '../shared/MessageThread';
+import { CancelBookingModal } from '../shared/CancelBookingModal';
+import { Booking } from '../../types';
 
 export const MyRequestsView: React.FC = () => {
   const { 
@@ -40,6 +42,7 @@ export const MyRequestsView: React.FC = () => {
 
   const [activeChatLeadId, setActiveChatLeadId] = useState<number | null>(null);
   const [chatInput, setChatInput] = useState<Record<number, string>>({});
+  const [cancelling, setCancelling] = useState<Booking | null>(null);
 
   const handleSendChat = (leadId: number) => {
     const text = chatInput[leadId];
@@ -50,6 +53,7 @@ export const MyRequestsView: React.FC = () => {
 
   return (
     <div className="space-y-8 pb-20">
+      <CancelBookingModal booking={cancelling} onClose={() => setCancelling(null)} />
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-[#152019] p-6 rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] shadow-xs transition-colors">
         <div>
@@ -60,7 +64,7 @@ export const MyRequestsView: React.FC = () => {
             {t('trip.requests', 'My Trip Requests')} ({leads.length})
           </h2>
           <p className="text-xs text-[#6B7A72] dark:text-[#8DA195] mt-0.5">
-            Track operator responses, negotiate details, review custom TZS quotes, and pay via M-Pesa / Tigo Pesa / Airtel Money.
+            Track operator responses, negotiate details, review custom TZS quotes, and pay with M-Pesa, Mixx by Yas, Airtel Money or HaloPesa.
           </p>
         </div>
         {paymentsMode === 'simulated' && (
@@ -83,7 +87,9 @@ export const MyRequestsView: React.FC = () => {
       ) : (
         <div className="space-y-6">
           {leads.map((lead) => {
-            const confirmedBooking = bookings.find((b) => b.leadId === lead.id);
+            const confirmedBooking = bookings.find((b) => b.leadId === lead.id && b.status !== 'Cancelled') || bookings.find((b) => b.leadId === lead.id);
+            const cancelled = confirmedBooking?.status === 'Cancelled';
+            const owes = confirmedBooking && !cancelled && (confirmedBooking.paymentStatus === 'awaiting_payment' || confirmedBooking.paymentStatus === 'deposit_paid');
             const isChatOpen = activeChatLeadId === lead.id;
 
             return (
@@ -238,27 +244,69 @@ export const MyRequestsView: React.FC = () => {
                   )}
 
                   {/* Confirmed Booking details if Booked */}
-                  {lead.status === 'Booked' && confirmedBooking && confirmedBooking.paymentStatus === 'awaiting_payment' && (
-                    <div className="bg-amber-50 dark:bg-amber-950/30 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <span className="font-bold text-xs text-[#284435] dark:text-[#EDF3EF] block">
-                          {`Booked: waiting for payment (Ref: ${confirmedBooking.referenceCode})`}
+                  {confirmedBooking && cancelled && (
+                    <div className="bg-zinc-50 dark:bg-zinc-900/60 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 space-y-1">
+                      <span className="font-bold text-xs text-[#284435] dark:text-[#EDF3EF] block">
+                        {`Booking cancelled (Ref: ${confirmedBooking.referenceCode})`}
+                      </span>
+                      {(confirmedBooking.refundTZS ?? 0) > 0 ? (
+                        <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195] block">
+                          {confirmedBooking.refundStatus === 'refunded'
+                            ? `Refund of ${formatPrice(confirmedBooking.refundTZS || 0, false)} sent to your mobile money.`
+                            : `Refund of ${formatPrice(confirmedBooking.refundTZS || 0, false)} on its way, usually within 3 working days.`}
                         </span>
-                        <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-                          Pay with mobile money to confirm your trip.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setCheckoutLead(lead)}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D97843] hover:bg-[#C2672F] text-white text-xs font-bold cursor-pointer"
-                      >
-                        Pay now
-                      </button>
+                      ) : (
+                        confirmedBooking.refundRule && (
+                          <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195] block">{confirmedBooking.refundRule}</span>
+                        )
+                      )}
                     </div>
                   )}
 
-                  {lead.status === 'Booked' && confirmedBooking && confirmedBooking.paymentStatus !== 'awaiting_payment' && (
+                  {lead.status === 'Booked' && confirmedBooking && owes && (
+                    <div className="bg-amber-50 dark:bg-amber-950/30 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <span className="font-bold text-xs text-[#284435] dark:text-[#EDF3EF] block">
+                          {confirmedBooking.paymentStatus === 'deposit_paid'
+                            ? `Deposit paid (Ref: ${confirmedBooking.referenceCode})`
+                            : `Booked: waiting for payment (Ref: ${confirmedBooking.referenceCode})`}
+                        </span>
+                        <span className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
+                          {confirmedBooking.paymentStatus === 'deposit_paid'
+                            ? `Paid ${formatPrice(confirmedBooking.paidTZS || 0, false)} of ${formatPrice(confirmedBooking.amountTZS, false)}. Pay the rest before the trip.`
+                            : 'Pay with mobile money to confirm your trip.'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {confirmedBooking.paymentStatus === 'deposit_paid' && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveVoucher(confirmedBooking)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#284435] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Ticket className="w-3.5 h-3.5 text-[#E8B94A]" />
+                            <span>View Voucher</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCheckoutLead(lead)}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D97843] hover:bg-[#C2672F] text-white text-xs font-bold cursor-pointer"
+                        >
+                          {confirmedBooking.paymentStatus === 'deposit_paid' ? 'Pay balance' : 'Pay now'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCancelling(confirmedBooking)}
+                          className="min-h-[40px] px-3 py-2 rounded-xl text-red-700 dark:text-red-400 text-xs font-semibold cursor-pointer"
+                        >
+                          Cancel booking
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {lead.status === 'Booked' && confirmedBooking && !owes && !cancelled && (
                     <div className="bg-[#EAF3EC] dark:bg-emerald-950/40 p-4 rounded-2xl border border-[#CDE3D4] dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
                         <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -292,6 +340,16 @@ export const MyRequestsView: React.FC = () => {
                           >
                             <Star className="w-3.5 h-3.5 text-[#E8B94A]" />
                             <span>Write Review</span>
+                          </button>
+                        )}
+
+                        {confirmedBooking.status === 'Upcoming' && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelling(confirmedBooking)}
+                            className="min-h-[40px] px-3 py-2 rounded-xl text-red-700 dark:text-red-400 text-xs font-semibold cursor-pointer"
+                          >
+                            Cancel booking
                           </button>
                         )}
                       </div>

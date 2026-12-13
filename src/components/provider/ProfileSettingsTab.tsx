@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PageHeader } from './PageHeader';
 import { BusinessMediaManager } from './ListingMediaManager';
+import { TwoFactorCard } from '../shared/TwoFactorCard';
 import { 
   Building2, 
   ShieldCheck, 
@@ -209,6 +210,7 @@ export const ProfileSettingsTab: React.FC = () => {
         </div>
       </form>
 
+      <TwoFactorCard />
     </div>
   );
 };

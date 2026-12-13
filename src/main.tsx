@@ -2,6 +2,9 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { installErrorReporting } from './utils/reportError';
+
+installErrorReporting();
 
 // Detect low-end devices or Data Saver preference for lightweight glass/motion mode
 if (typeof window !== 'undefined' && typeof navigator !== 'undefined') {

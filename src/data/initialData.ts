@@ -1,6 +1,6 @@
 import { Category, Provider, ListingPackage, Booking, Review, Transaction, Lead } from '../types';
 
-export const COMMISSION_RATE = 0.15; // 15% TANEXPO platform fee
+export const COMMISSION_RATE = 0.12; // 12% standard TANEXPO fee (server sends the real rate via /api/config)
 export const TZS_TO_USD_RATE = 2650; // Approx 1 USD ~ 2,650 TZS (indicative conversion)
 
 // Categories are ACTIVITIES, not regions (CEO + COO, Dec 2026): the main things tourists come to
