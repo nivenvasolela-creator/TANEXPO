@@ -1509,7 +1509,9 @@ export async function processInboundMessage(params: {
     return { handled: false, mode: 'ignored', replies: [] };
   }
 
-  const trimmedBody = (params.body || '').trim();
+  // WhatsApp caps a text at 4,096 characters; anything longer did not come from WhatsApp. The cap
+  // also keeps the price/date parsers fast on hostile input.
+  const trimmedBody = String(params.body || '').slice(0, 4096).trim();
   if (!trimmedBody) {
     return { handled: false, mode: 'ignored', replies: [] };
   }

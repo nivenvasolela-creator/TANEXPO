@@ -64,11 +64,18 @@ PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite B
 run_suite licence node scripts/licence-test.mjs
 run_suite smart node scripts/smart-test.mjs
 run_suite realtime node scripts/realtime-test.mjs
+PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite MEDIA_QUOTA_MB=1 run_suite pentest node scripts/pentest-test.mjs
 
 if npx tsx scripts/rebook-test.ts > "$WORK/rebook.log" 2>&1; then
   echo "ok    rebook: $(tail -1 "$WORK/rebook.log")"
 else
   echo "FAIL  rebook"; tail -25 "$WORK/rebook.log"; FAILED=1
+fi
+
+if npx tsx scripts/secrets-test.ts > "$WORK/secrets.log" 2>&1; then
+  echo "ok    secrets: $(tail -1 "$WORK/secrets.log")"
+else
+  echo "FAIL  secrets"; tail -25 "$WORK/secrets.log"; FAILED=1
 fi
 
 if npx tsx scripts/azampay-signature-test.ts > "$WORK/azsig.log" 2>&1; then

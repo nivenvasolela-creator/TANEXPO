@@ -202,10 +202,10 @@ interface MediaOwner {
   maxImages: number;
   maxVideos: number;
   /** Returns the row's id + data when the signed-in user may change it; otherwise answers and returns null. */
-  load: (req: Request, res: Response) => Promise<{ id: number; data: any } | null>;
+  load: (req: Request, res: Response) => Promise<{ id: number; data: any; providerId: number } | null>;
 }
 
-async function loadOwnedListing(req: Request, res: Response): Promise<{ id: number; data: any } | null> {
+async function loadOwnedListing(req: Request, res: Response): Promise<{ id: number; data: any; providerId: number } | null> {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'Invalid listing ID' });
@@ -224,10 +224,10 @@ async function loadOwnedListing(req: Request, res: Response): Promise<{ id: numb
     res.status(403).json({ error: 'Forbidden: you can only change your own packages' });
     return null;
   }
-  return { id, data: row.data };
+  return { id, data: row.data, providerId: Number(row.provider_id) };
 }
 
-async function loadOwnedProviderProfile(req: Request, res: Response): Promise<{ id: number; data: any } | null> {
+async function loadOwnedProviderProfile(req: Request, res: Response): Promise<{ id: number; data: any; providerId: number } | null> {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'Invalid provider ID' });
@@ -242,12 +242,12 @@ async function loadOwnedProviderProfile(req: Request, res: Response): Promise<{ 
   const row = result.rows[0];
   const authUser = req.authUser!;
   const ownProviderId = Number(authUser.providerProfile?.providerId);
-  const isOwner = row.owner_user_id === authUser.id || (!row.owner_user_id && ownProviderId === id);
+  const isOwner = row.owner_user_id === authUser.id || (!row.owner_user_id && !authUser.staffOf && ownProviderId === id);
   if (authUser.role !== 'admin' && !isOwner) {
     res.status(403).json({ error: 'Forbidden: you can only change your own business profile' });
     return null;
   }
-  return { id, data: row.data };
+  return { id, data: row.data, providerId: id };
 }
 
 const OWNERS: MediaOwner[] = [
@@ -270,6 +270,26 @@ const OWNERS: MediaOwner[] = [
     load: loadOwnedProviderProfile
   }
 ];
+
+/** Storage space per operator for all photos and videos together (MEDIA_QUOTA_MB, default 400 MB). */
+export function mediaQuotaBytes(): number {
+  const mb = Number(process.env.MEDIA_QUOTA_MB);
+  return (Number.isFinite(mb) && mb > 0 ? mb : 400) * 1024 * 1024;
+}
+
+/** Bytes already stored by one operator: their business profile plus every package. */
+async function operatorMediaBytes(providerId: number): Promise<number> {
+  const db = await getDb();
+  const r = await db.query<any>(
+    `SELECT COALESCE(SUM((m->>'bytes')::bigint), 0)::bigint AS n FROM (
+       SELECT jsonb_array_elements(CASE WHEN jsonb_typeof(data->'media') = 'array' THEN data->'media' ELSE '[]'::jsonb END) AS m FROM listings WHERE provider_id = $1
+       UNION ALL
+       SELECT jsonb_array_elements(CASE WHEN jsonb_typeof(data->'media') = 'array' THEN data->'media' ELSE '[]'::jsonb END) FROM providers WHERE id = $1
+     ) t`,
+    [providerId]
+  );
+  return Number(r.rows[0]?.n || 0);
+}
 
 async function saveMedia(owner: MediaOwner, id: number, data: any, media: ListingMedia[]): Promise<any> {
   const db = await getDb();
@@ -322,6 +342,14 @@ for (const owner of OWNERS) {
         if (sameKind >= max) {
           res.status(409).json({ error: type.kind === 'image' ? owner.tooManyImages(max) : owner.tooManyVideos(max) });
           return;
+        }
+
+        if (req.authUser!.role !== 'admin') {
+          const used = await operatorMediaBytes(target.providerId);
+          if (used + buf.length > mediaQuotaBytes()) {
+            res.status(413).json({ error: `Your photos and videos are using all ${Math.round(mediaQuotaBytes() / 1048576)} MB of your space. Remove some to add more.` });
+            return;
+          }
         }
 
         const name = `${crypto.randomBytes(16).toString('hex')}.${type.ext}`;

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import express, { Request, Response, NextFunction } from 'express';
+import rateLimit from 'express-rate-limit';
 import { getDb } from './db.js';
 import { getAuthUser, getAuthUserBySessionHash, hashSessionToken, requireAuth, AuthUser } from './auth.js';
 
@@ -36,7 +37,9 @@ const MAX_TOTAL = Math.max(10, Number(process.env.REALTIME_MAX_CONNECTIONS) || 2
 const MAX_PER_KEY = 6;
 const HEARTBEAT_MS = 25_000;
 const POLL_MS = Math.max(250, Number(process.env.REALTIME_POLL_MS) || 1000);
-const TICKET_TTL_MS = 12 * 60 * 60 * 1000;
+// A pass opens one stream, once, within 2 minutes: it travels in the URL (EventSource cannot send
+// headers), so a copy left in some proxy's log is useless. Reconnects ask for a new pass.
+const TICKET_TTL_MS = 2 * 60 * 1000;
 
 let lastSeenId: number | null = null;
 /** Ids just below the high-water mark that we already sent: a slow transaction can commit late. */
@@ -145,7 +148,18 @@ function startHousekeeping(): void {
 export const realtimeRouter = express.Router();
 
 /** A pass for the live connection, valid while the sign-in session lasts (at most 12 hours). */
-realtimeRouter.post('/events/ticket', requireAuth, async (req: Request, res: Response) => {
+/** A phone needs a new pass about twice a day; 60 an hour is plenty and stops the table filling up. */
+const ticketLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { keyGeneratorIpFallback: false },
+  keyGenerator: (req: Request) => `ticket:${req.authUser?.id || 'anon'}`,
+  message: { error: 'Too many live-update passes. Try again later.' }
+});
+
+realtimeRouter.post('/events/ticket', requireAuth, ticketLimiter, async (req: Request, res: Response) => {
   try {
     const db = await getDb();
     const ticket = crypto.randomBytes(24).toString('base64url');
@@ -168,7 +182,7 @@ realtimeRouter.get('/events', async (req: Request, res: Response) => {
     try {
       const db = await getDb();
       const r = await db.query<{ session_hash: string }>(
-        'SELECT session_hash FROM event_tickets WHERE ticket_hash = $1 AND expires_at > now()',
+        'DELETE FROM event_tickets WHERE ticket_hash = $1 AND expires_at > now() RETURNING session_hash',
         [hashSessionToken(ticket)]
       );
       sessionHash = r.rows[0]?.session_hash || null;
@@ -249,8 +263,9 @@ export function idempotency() {
   return async (req: Request, res: Response, next: NextFunction) => {
     const key = req.get('Idempotency-Key');
     if (!key || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-    // Payments keep their own idempotency (amount checks, gateway calls); sign-in is not replayed.
-    if (req.path.startsWith('/payments') || req.path.startsWith('/auth/login') || req.path.startsWith('/auth/register')) {
+    // Payments keep their own idempotency (amount checks, gateway calls). Account answers (sign-in,
+    // two-step secrets, passwords) and backups are never stored.
+    if (req.path.startsWith('/payments') || req.path.startsWith('/auth/') || req.path.startsWith('/admin/backup')) {
       return next();
     }
     if (!KEY_RE.test(key)) {

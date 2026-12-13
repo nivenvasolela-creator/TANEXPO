@@ -2,13 +2,14 @@ import express, { Request, Response } from 'express';
 import crypto from 'crypto';
 import { getDb, databaseTlsStatus } from './db.js';
 import { backupKeyConfigured } from './backup.js';
+import { totpEncryptionOn } from './totp.js';
 import { requireAuth, requireRole, messageLimiter, catalogWriteLimiter, hashPassword } from './auth.js';
 import { getGatewayAdapter } from './payments/gateways.js';
 import { idempotencyKeyFor, readPayer, startIntent } from './payments/routes.js';
 import { ledgerSummary, markPayoutSentManually, markRefundPaid } from './payments/service.js';
 import { billingSummary, loadBilling, planLimits, plans, saveBilling, getFreeCommissionRate } from './billing.js';
 import { effectiveCommissionRate, FOUNDING_MONTHS, DEPOSIT_RATE, MEDIA_SHOOT_TZS, PROMOTION_SLOTS_PER_ACTIVITY, PROMOTION_WEEK_TZS, type PlanId } from '../src/utils/billing.js';
-import { normalizePhone } from './phone.js';
+import { normalizePhone, isPlausibleEmail } from './phone.js';
 
 /*
  * How TANEXPO earns, beyond the booking commission: operator plans (Pro/Business), staff logins,
@@ -167,7 +168,7 @@ businessRouter.post('/billing/staff', requireAuth, requireRole('provider'), cata
       res.status(400).json({ error: 'Name is required (max 120 characters)' });
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
+    if (email.length > 200 || !isPlausibleEmail(email)) {
       res.status(400).json({ error: 'Enter a valid email address' });
       return;
     }
@@ -390,7 +391,7 @@ businessRouter.get('/partner-offers', async (_req: Request, res: Response) => {
 
 const adminOnly = [requireAuth, requireRole('admin')];
 
-businessRouter.get('/admin/desk', ...adminOnly, async (_req: Request, res: Response) => {
+businessRouter.get('/admin/desk', ...adminOnly, async (req: Request, res: Response) => {
   try {
     const db = await getDb();
     const [payouts, refunds, ledger, providers, billing, requests, offers, errors] = await Promise.all([
@@ -422,6 +423,14 @@ businessRouter.get('/admin/desk', ...adminOnly, async (_req: Request, res: Respo
     const revenue = (name: string) => -(ledger.accounts.find((a) => a.account === name)?.balanceTZS || 0);
     res.json({
       databaseTls: { kind: db.kind, ...databaseTlsStatus() },
+      twoStepSecretsEncrypted: totpEncryptionOn(),
+      // Rate limits key on the visitor's address. If "seenIp" is a private 10.x / 172.16-31.x /
+      // 192.168.x address, the host's proxy is hiding real visitors: raise TRUST_PROXY_HOPS.
+      connection: {
+        seenIp: req.ip || null,
+        forwardedFor: String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean).length,
+        trustProxyHops: Number(req.app.get('trust proxy')) || 0
+      },
       recoveryBackupReady: backupKeyConfigured(),
       payouts: payouts.rows.map((p) => ({
         id: p.id,

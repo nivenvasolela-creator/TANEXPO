@@ -63,4 +63,23 @@ ok(isTlsVerificationError({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 'hostname m
 ok(!isTlsVerificationError({ code: '28P01', message: 'password authentication failed' }), 'wrong password is NOT a TLS error (no fallback)');
 ok(!isTlsVerificationError({ code: 'ECONNREFUSED' }), 'connection refused is NOT a TLS error');
 
+
+// Production never downgrades.
+clear();
+process.env.NODE_ENV = 'production';
+ok(!postgresPoolPlan('postgres://u:p@x.pooler.supabase.com/p').mayFallBack, 'production: Supabase never falls back');
+ok(!postgresPoolPlan('postgres://u:p@db.example.net:5432/x').mayFallBack, 'production: other hosts never fall back');
+process.env.DATABASE_SSL_VERIFY = 'off';
+let threw = false;
+try { postgresPoolPlan('postgres://u:p@x.pooler.supabase.com/p'); } catch { threw = true; }
+ok(threw, 'production: DATABASE_SSL_VERIFY=off is refused');
+ok(postgresPoolPlan('postgres://u:p@127.0.0.1:5432/x').config.ssl === false, 'production: local database still allowed');
+clear();
+threw = false;
+try { postgresPoolPlan('postgres://u:p@db.example.net:5432/x?sslmode=disable'); } catch { threw = true; }
+ok(threw, 'production: remote sslmode=disable is refused');
+const prodInsecure = postgresPoolPlan('postgres://u:p@x.pooler.supabase.com/p', { insecure: true });
+ok((prodInsecure.config.ssl as any)?.rejectUnauthorized === true, 'production: an insecure pool cannot be built for a remote database');
+delete process.env.NODE_ENV;
+
 console.log(`${passed}/${passed} database TLS checks passed`);

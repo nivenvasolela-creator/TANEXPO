@@ -36,6 +36,9 @@ const db = wrap(pg);
 await db.exec(`CREATE TABLE providers (id INTEGER PRIMARY KEY, category TEXT, name TEXT, owner_user_id TEXT, verified BOOLEAN, verification_status TEXT, data JSONB NOT NULL)`);
 await db.query(`INSERT INTO providers VALUES (1, 'safari', 'Closed Operator', NULL, FALSE, '', '{"id":1,"name":"Closed Operator"}'),
   (2, 'safari', 'Real Safaris', 'usr-1', TRUE, '', '{"id":2,"name":"Real Safaris"}')`);
+// Migration 6 puts a rule on bookings.
+await db.exec(`CREATE TABLE bookings (id INTEGER PRIMARY KEY, lead_id INTEGER, status TEXT NOT NULL, data JSONB NOT NULL DEFAULT '{}')`);
+await db.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT)`);
 const first = await runMigrations(db);
 ok(first.length === MIGRATIONS.length, `fresh database gets all ${MIGRATIONS.length} migrations`);
 ok((await runMigrations(db)).length === 0, 'second run applies nothing');
@@ -43,6 +46,14 @@ const recorded = (await db.query<any>('SELECT version FROM schema_migrations ORD
 ok(JSON.stringify(recorded) === JSON.stringify(MIGRATIONS.map((m) => m.version)), 'every version recorded once');
 const vis = (await db.query<any>(`SELECT id, data->>'hidden' AS h FROM providers ORDER BY id`)).rows;
 ok(vis[0].h === 'true', 'an operator closed before automatic hiding is hidden by migration 5');
+await db.query(`INSERT INTO bookings (id, lead_id, status) VALUES (1, 7, 'Upcoming'), (2, 7, 'Cancelled')`);
+let dupRefused = false;
+try {
+  await db.query(`INSERT INTO bookings (id, lead_id, status) VALUES (3, 7, 'Upcoming')`);
+} catch {
+  dupRefused = true;
+}
+ok(dupRefused, 'migration 6: a second open booking for the same request is refused (a cancelled one does not count)');
 ok(vis[1].h === null, 'a working operator is left as it was');
 for (const t of ['audit_log', 'offline_payments', 'provider_licences']) {
   ok((await db.query<any>(`SELECT to_regclass($1) AS t`, [t])).rows[0].t, `table ${t} exists`);

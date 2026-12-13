@@ -52,7 +52,10 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.set('trust proxy', 1);
+  // How many proxies sit in front of the app (Northflank/Render: 1). Rate limits use the address
+  // this yields; Money desk > Security shows what the server sees.
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS);
+  app.set('trust proxy', Number.isInteger(proxyHops) && proxyHops >= 0 && proxyHops <= 5 ? proxyHops : 1);
 
   app.use(
     helmet({

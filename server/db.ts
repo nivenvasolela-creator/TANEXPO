@@ -100,9 +100,12 @@ export interface PostgresPoolPlan {
 /**
  * Pool options from DATABASE_URL. Hosted databases always use TLS and, by default, check the
  * server's certificate: DATABASE_CA_CERT (PEM) if set (strict), Supabase's own public root CA for
- * *.supabase.com/.co hosts, the system CAs otherwise. If that check fails, the server still starts
- * on an encrypted but unchecked connection and reports it (Money desk > Errors) rather than taking
- * the site down, unless DATABASE_SSL_STRICT=true. DATABASE_SSL_VERIFY=off skips the check on purpose.
+ * *.supabase.com/.co hosts, the system CAs otherwise.
+ * Production never downgrades: a certificate that cannot be verified stops the server, and
+ * DATABASE_SSL_VERIFY=off or sslmode=disable for a remote database are refused (an encrypted but
+ * unchecked connection can be intercepted by anyone who can impersonate the database).
+ * Outside production the server may fall back to an unchecked connection and report it, unless
+ * DATABASE_SSL_STRICT=true; DATABASE_SSL_VERIFY=off skips the check on purpose.
  */
 export function postgresPoolPlan(databaseUrl: string, opts: { insecure?: boolean } = {}): PostgresPoolPlan {
   const url = new URL(databaseUrl);
@@ -115,6 +118,12 @@ export function postgresPoolPlan(databaseUrl: string, opts: { insecure?: boolean
   const verifyOff = /^(off|false|0|no)$/i.test(process.env.DATABASE_SSL_VERIFY?.trim() || '');
   const strict = /^(true|1|yes)$/i.test(process.env.DATABASE_SSL_STRICT?.trim() || '');
   const isSupabase = /(^|\.)supabase\.(co|com)$/.test(host);
+  const production = process.env.NODE_ENV === 'production';
+  if (production && !isLocal && !ca) {
+    if (verifyOff) throw new Error('DATABASE_SSL_VERIFY=off is not allowed in production. Remove it, or set DATABASE_CA_CERT.');
+    if (sslMode === 'disable') throw new Error('sslmode=disable is not allowed for a remote database in production.');
+  }
+  const canFallBack = !strict && !production;
 
   let ssl: pg.PoolConfig['ssl'] = false;
   let tls: DbTlsStatus = { mode: 'none', source: 'none' };
@@ -125,17 +134,17 @@ export function postgresPoolPlan(databaseUrl: string, opts: { insecure?: boolean
     tls = { mode: 'verified', source: 'DATABASE_CA_CERT' };
   } else if (isLocal || sslMode === 'disable') {
     ssl = false;
-  } else if (verifyOff || opts.insecure) {
+  } else if ((verifyOff || opts.insecure) && !(production && !isLocal)) {
     ssl = { rejectUnauthorized: false };
     tls = { mode: 'unverified', source: 'none' };
   } else if (isSupabase) {
     ssl = { ca: SUPABASE_ROOT_CA_2021, rejectUnauthorized: true };
     tls = { mode: 'verified', source: 'supabase-ca' };
-    mayFallBack = !strict;
+    mayFallBack = canFallBack;
   } else {
     ssl = { rejectUnauthorized: true };
     tls = { mode: 'verified', source: 'system-ca' };
-    mayFallBack = !strict;
+    mayFallBack = canFallBack;
   }
   return {
     config: {
@@ -229,7 +238,12 @@ export async function getDb(): Promise<Db> {
         try {
           await wrapped.exec(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
         } catch (err: any) {
-          if (!plan.mayFallBack || !isTlsVerificationError(err)) throw err;
+          if (!plan.mayFallBack || !isTlsVerificationError(err)) {
+            if (isTlsVerificationError(err)) {
+              console.error(`[DB SECURITY] Database certificate could not be verified (${String(err?.code || err?.message).slice(0, 160)}). Refusing to connect. Set DATABASE_CA_CERT to the database's CA certificate.`);
+            }
+            throw err;
+          }
           // Keep the site up on an encrypted but unchecked connection, and say so loudly.
           const reason = String(err?.code || err?.message || 'certificate check failed').slice(0, 160);
           console.error(`[DB SECURITY] Database certificate could not be verified (${reason}); continuing WITHOUT verification. Set DATABASE_CA_CERT, or DATABASE_SSL_STRICT=true to refuse.`);

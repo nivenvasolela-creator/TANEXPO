@@ -28,8 +28,8 @@ const noteCallback = (req: Request, result: string) => {
   diag.callbacks.length = Math.min(diag.callbacks.length, 10);
 };
 
-/** Public health of the payment connection (no secrets): is login OK, are callbacks arriving? */
-paymentsRouter.get('/status', async (_req: Request, res: Response) => {
+/** Admin: health of the payment connection (no secrets): is login OK, are callbacks arriving? */
+paymentsRouter.get('/status', requireAuth, requireRole('admin'), async (_req: Request, res: Response) => {
   const adapter = getGatewayAdapter();
   res.json({
     gateway: adapter?.name || 'none',
@@ -42,6 +42,10 @@ paymentsRouter.get('/status', async (_req: Request, res: Response) => {
 
 const nowIso = () => new Date().toISOString();
 const PENDING_WINDOW_MS = 2 * 60_000; // one "approve on your phone" request at a time per booking
+/** Per paying account: prompts per hour, and different phone numbers per day. */
+const MAX_PROMPTS_PER_HOUR = 10;
+const MAX_NUMBERS_PER_DAY = 3;
+const MAX_PROMPTS_PER_NUMBER_PER_HOUR = 5;
 
 /**
  * Start a payment: the server sends a payment request to the traveler's phone.
@@ -206,6 +210,34 @@ export async function startIntent(
         error: `Mobile money takes at most TZS ${adapter.maxCollectionTZS.toLocaleString('en-US')} per payment.`
       });
       return;
+    }
+    // A payment prompt lands on someone's phone. Stop one account from sending many, or sending them
+    // to many different numbers (a stranger might approve a prompt they did not expect).
+    if (user.role !== 'admin') {
+      const recent = await db.query<any>(
+        `SELECT COUNT(*) FILTER (WHERE created_at > $2)::int AS last_hour,
+                COUNT(DISTINCT msisdn) FILTER (WHERE created_at > $3 AND msisdn <> $4)::int AS other_numbers
+           FROM payment_intents WHERE payer_user_id = $1`,
+        [user.id, new Date(Date.now() - 3600_000).toISOString(), new Date(Date.now() - 86400_000).toISOString(), msisdn]
+      );
+      const { last_hour = 0, other_numbers = 0 } = recent.rows[0] || {};
+      if (Number(last_hour) >= MAX_PROMPTS_PER_HOUR) {
+        res.status(429).json({ error: 'Too many payment requests. Please wait an hour and try again.' });
+        return;
+      }
+      if (Number(other_numbers) >= MAX_NUMBERS_PER_DAY) {
+        res.status(429).json({ error: `Payments from this account can go to at most ${MAX_NUMBERS_PER_DAY} phone numbers a day. Use a number you used before.` });
+        return;
+      }
+      // And one phone is never flooded with prompts by many accounts (the payer's own are capped above).
+      const toNumber = await db.query<any>(
+        'SELECT COUNT(*)::int AS n FROM payment_intents WHERE msisdn = $1 AND created_at > $2 AND payer_user_id <> $3',
+        [msisdn, new Date(Date.now() - 3600_000).toISOString(), user.id]
+      );
+      if (Number(toNumber.rows[0]?.n || 0) >= MAX_PROMPTS_PER_NUMBER_PER_HOUR) {
+        res.status(429).json({ error: 'This phone number has had several payment requests in the last hour. Please wait and try again.' });
+        return;
+      }
     }
     const id = newId('pi');
     const at = nowIso();

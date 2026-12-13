@@ -125,17 +125,20 @@ ok(payouts.find((p) => p.bookingId === booking3.id)?.status === 'sent', 'payout 
 
 // Declined payment, then a new request works
 const booking4 = await mkBooking('2027-09-01');
-const i4 = (await call('POST', '/payments/intents', { bookingId: booking4.id, rail: 'Mixx by Yas', msisdn: '0715 111 222' }, tTok, { 'idempotency-key': key() })).body.intent;
+// Same number as before: one account may prompt at most 3 different numbers a day.
+const i4 = (await call('POST', '/payments/intents', { bookingId: booking4.id, rail: 'Mixx by Yas', msisdn: '0689 555 444' }, tTok, { 'idempotency-key': key() })).body.intent;
 r = await call('POST', `/payments/mock/${i4.id}/decline`, {}, tTok);
 ok(r.body.intent?.status === 'failed' && /declined/.test(r.body.intent?.failureReason || ''), 'declined on phone -> failed with reason');
-r = await call('POST', '/payments/intents', { bookingId: booking4.id, rail: 'Mixx by Yas', msisdn: '0715 111 222' }, tTok, { 'idempotency-key': key() });
+r = await call('POST', '/payments/intents', { bookingId: booking4.id, rail: 'Mixx by Yas', msisdn: '0754 123 456' }, tTok, { 'idempotency-key': key() });
 ok(r.status === 201, 'traveler can try again after a decline');
 r = await call('POST', '/payments/intents', { bookingId: booking2.id, rail: 'M-Pesa', msisdn: '0754 123 456' }, tTok, { 'idempotency-key': key() });
 ok(r.status === 409, 'already-paid booking cannot be paid again ' + r.status);
 
 // A phone the company rejects
-const booking5 = await mkBooking('2027-10-01');
-r = await call('POST', '/payments/intents', { bookingId: booking5.id, rail: 'M-Pesa', msisdn: '0754 000 000' }, tTok, { 'idempotency-key': key() });
+// (a different traveler: this one has already used its 3 numbers for today)
+const lead5 = (await call('POST', '/leads', { providerId: pid, listingId: lst.id, groupSize: 2, date: '2027-10-01', touristName: 'Juma P', touristContact: '+255754000333' }, t2Tok)).body.lead;
+const booking5 = (await call('POST', '/bookings', { leadId: lead5.id, paymentMethod: 'M-Pesa' }, t2Tok)).body.booking;
+r = await call('POST', '/payments/intents', { bookingId: booking5.id, rail: 'M-Pesa', msisdn: '0754 000 000' }, t2Tok, { 'idempotency-key': key() });
 ok(r.body.intent?.status === 'failed', 'request the company refuses is marked failed, not left hanging');
 
 // The books

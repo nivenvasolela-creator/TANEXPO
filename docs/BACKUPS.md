@@ -14,6 +14,7 @@ The old "backup export" (`GET /api/admin/backup`) is a readable data export with
 
 1. Make a long random phrase, for example 6+ random words, and save it in a password manager. This is the **backup key**. Lose it and the backups cannot be opened; keep it away from where the backup files are stored.
 2. In Northflank add the environment variable `BACKUP_ENCRYPTION_KEY` = that phrase, and redeploy.
+   The same key also encrypts two-step login secrets (unless `TOTP_ENCRYPTION_KEY` is set). Never change it without first setting `TOTP_ENCRYPTION_KEY` to the OLD value, or everyone with two-step login is locked out. A restored backup needs the same key on the new server for two-step login to keep working.
 3. Money desk > Security now shows **Recovery backup**. Enter your password and press Download. You get a file `tanexpo-recovery-<date>.txbk` (encrypted with AES-256-GCM).
 
 Take one **before every update to `main`** and at least **once a week**. Keep the last few files, for example in Google Drive.

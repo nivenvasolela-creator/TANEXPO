@@ -26,12 +26,15 @@ const short = (s: unknown, n = 160) => {
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
 };
 /** JSON inside <script>: no way to close the tag early. */
-const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
+const ldJson = (o: unknown) =>
+  JSON.stringify(o).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 function baseUrl(req: Request): string {
   const fixed = process.env.PUBLIC_BASE_URL;
   if (fixed && /^https?:\/\/[^/\s]+$/.test(fixed.replace(/\/$/, ''))) return fixed.replace(/\/$/, '');
-  return `${req.protocol}://${req.get('host')}`;
+  const host = String(req.get('host') || '');
+  // Without PUBLIC_BASE_URL, only a plain host name is used (a forged Host header cannot inject markup).
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) ? `${req.protocol}://${host}` : `${req.protocol}://localhost`;
 }
 
 /** /photos/x -> /photos/x-1280.webp (what the import script produces). */
@@ -55,19 +58,22 @@ interface PageMeta {
 function render(template: string, m: PageMeta): string {
   const t = esc(m.title);
   const d = esc(m.description);
-  let html = template
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${t}</title>`)
-    .replace(/<meta\s+name="description"[\s\S]*?\/>/, `<meta name="description" content="${d}" />`)
-    .replace(/<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${esc(m.url)}" />`)
-    .replace(/<meta property="og:type"[^>]*>/, `<meta property="og:type" content="${esc(m.type)}" />`)
-    .replace(/<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${t}" />`)
-    .replace(/<meta\s+property="og:description"[\s\S]*?\/>/, `<meta property="og:description" content="${d}" />`)
-    .replace(/<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${esc(m.image)}" />\n    <meta property="og:url" content="${esc(m.url)}" />`)
-    .replace(/<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${t}" />`)
-    .replace(/<meta\s+name="twitter:description"[\s\S]*?\/>/, `<meta name="twitter:description" content="${d}" />`)
-    .replace(/<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${esc(m.image)}" />`);
-  html = html.replace('</head>', `    <script type="application/ld+json">${ldJson(m.jsonLd)}</script>\n  </head>`);
-  html = html.replace('<div id="root"></div>', `<div id="root">${m.bodyHtml}</div>`);
+  // Replacements are functions: a string replacement would treat "$&", "$`" or "$'" inside an
+  // operator's name or description as instructions and copy parts of the page around.
+  const put = (html: string, pattern: RegExp | string, text: string) => html.replace(pattern, () => text);
+  let html = template;
+  html = put(html, /<title>[\s\S]*?<\/title>/, `<title>${t}</title>`);
+  html = put(html, /<meta\s+name="description"[\s\S]*?\/>/, `<meta name="description" content="${d}" />`);
+  html = put(html, /<link rel="canonical"[^>]*>/, `<link rel="canonical" href="${esc(m.url)}" />`);
+  html = put(html, /<meta property="og:type"[^>]*>/, `<meta property="og:type" content="${esc(m.type)}" />`);
+  html = put(html, /<meta property="og:title"[^>]*>/, `<meta property="og:title" content="${t}" />`);
+  html = put(html, /<meta\s+property="og:description"[\s\S]*?\/>/, `<meta property="og:description" content="${d}" />`);
+  html = put(html, /<meta property="og:image"[^>]*>/, `<meta property="og:image" content="${esc(m.image)}" />\n    <meta property="og:url" content="${esc(m.url)}" />`);
+  html = put(html, /<meta name="twitter:title"[^>]*>/, `<meta name="twitter:title" content="${t}" />`);
+  html = put(html, /<meta\s+name="twitter:description"[\s\S]*?\/>/, `<meta name="twitter:description" content="${d}" />`);
+  html = put(html, /<meta name="twitter:image"[^>]*>/, `<meta name="twitter:image" content="${esc(m.image)}" />`);
+  html = put(html, '</head>', `    <script type="application/ld+json">${ldJson(m.jsonLd)}</script>\n  </head>`);
+  html = put(html, '<div id="root"></div>', `<div id="root">${m.bodyHtml}</div>`);
   return html;
 }
 

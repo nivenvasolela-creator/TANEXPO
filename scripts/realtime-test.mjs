@@ -158,6 +158,14 @@ ok(s1.body.isSaved === false && s2.body.isSaved === false, 'removing twice keeps
 s1 = await call('POST', '/saved', { providerId: lead.providerId }, tour.token);
 ok(s1.body.isSaved === true, 'without "saved" it still toggles (older phones)');
 
+// ---------------- A pass works once (it travels in the URL) ----------------
+{
+  const reuse = listen('?ticket=' + opTicket);
+  await reuse.ready;
+  ok(reuse.state.status === 401, 'a live pass opens only one stream, even for a signed-in user');
+  reuse.close();
+}
+
 // ---------------- Sign-out ends the stream ----------------
 sTour.clear();
 await call('POST', '/auth/logout', null, tour.token);

@@ -92,7 +92,7 @@ export async function applyGatewayEvent(gateway: string, ev: GatewayEvent, paylo
     if (ev.kind === 'collection') {
       outcome = await applyCollection(tx, gateway, ev, payoutsToSend);
     } else {
-      outcome = await applyPayoutEvent(tx, ev);
+      outcome = await applyPayoutEvent(tx, gateway, ev);
     }
     await tx.query(
       'INSERT INTO payment_webhook_events (event_key, gateway, payload, result, received_at) VALUES ($1, $2, $3, $4, $5)',
@@ -232,11 +232,17 @@ async function applyCollection(
   return 'processed';
 }
 
-async function applyPayoutEvent(tx: DbQueryable, ev: Extract<GatewayEvent, { kind: 'payout' }>): Promise<EventResult> {
+async function applyPayoutEvent(tx: DbQueryable, gateway: string, ev: Extract<GatewayEvent, { kind: 'payout' }>): Promise<EventResult> {
   const r = await tx.query<any>('SELECT * FROM payouts WHERE id = $1 FOR UPDATE', [ev.payoutId]);
   const p = r.rows[0];
   if (!p) return 'unknown_reference';
-  if (p.status === 'sent') return 'ignored';
+  // Only the payment company that holds this money may report on its payout.
+  const owner = (await tx.query<any>('SELECT gateway FROM payment_intents WHERE id = $1', [p.payment_intent_id])).rows[0];
+  if (!owner || owner.gateway !== gateway) return 'unknown_reference';
+  // Only a payout we actually handed to them can be confirmed or failed. A report about a payout
+  // that is still waiting, manual, or already settled changes nothing.
+  if (p.status !== 'sending' && p.status !== 'awaiting_confirmation') return 'ignored';
+  if (p.gateway_ref && ev.gatewayRef && String(p.gateway_ref) !== String(ev.gatewayRef)) return 'ignored';
   if (ev.outcome === 'sent') await markPayoutSent(tx, p, ev.gatewayRef);
   else
     await tx.query('UPDATE payouts SET status = $1, last_error = $2, updated_at = $3 WHERE id = $4', [
