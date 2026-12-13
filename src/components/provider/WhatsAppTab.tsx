@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { MessageCircle, PauseCircle, PlayCircle, Send, Forward, Unlink, CheckCheck } from 'lucide-react';
+import { MessageCircle, PauseCircle, PlayCircle, Send, Forward, Unlink, CheckCheck, ExternalLink, Copy, Loader2 } from 'lucide-react';
 
 interface WaStatus {
   whatsappEnabled: boolean;
@@ -12,6 +12,22 @@ interface WaStatus {
   paused: boolean;
   language: 'en' | 'sw';
   pendingOtp: { maskedPhone: string; expiresAt: string } | null;
+  businessNumber?: string | null;
+  linkByMessage?: boolean;
+}
+
+interface LinkStart {
+  code: string;
+  message: string;
+  waLink: string;
+  businessNumber: string;
+  expiresAt: string;
+}
+
+/** +255699000111 -> +255 699 000 111 */
+function prettyNumber(n: string): string {
+  const m = n.match(/^\+255(\d{3})(\d{3})(\d{3})$/);
+  return m ? `+255 ${m[1]} ${m[2]} ${m[3]}` : n;
 }
 
 interface WaMessage {
@@ -47,6 +63,8 @@ export const WhatsAppTab: React.FC = () => {
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [messages, setMessages] = useState<WaMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [linkStart, setLinkStart] = useState<LinkStart | null>(null);
+  const [copied, setCopied] = useState(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
@@ -108,6 +126,42 @@ export const WhatsAppTab: React.FC = () => {
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ block: 'nearest' });
   }, [messages.length]);
+
+  // While the operator is sending "LINK <code>" from WhatsApp, watch for the link to complete.
+  useEffect(() => {
+    if (!linkStart || status?.linked) return;
+    const id = setInterval(() => void loadStatus(), 3000);
+    return () => clearInterval(id);
+  }, [linkStart, status?.linked, loadStatus]);
+
+  useEffect(() => {
+    if (linkStart && status?.linked) {
+      setLinkStart(null);
+      setNotice({ type: 'ok', text: `WhatsApp connected (${status.maskedNumber}). Check your WhatsApp for the welcome message.` });
+      void refreshData();
+    }
+  }, [linkStart, status?.linked, status?.maskedNumber, refreshData]);
+
+  const startLink = () =>
+    void run(async () => {
+      const { ok, data } = await api('/link/start', 'POST');
+      if (!ok) {
+        setNotice({ type: 'err', text: data.error || 'Could not start connecting WhatsApp' });
+        return;
+      }
+      setLinkStart(data);
+    });
+
+  const copyMessage = async () => {
+    if (!linkStart) return;
+    try {
+      await navigator.clipboard.writeText(linkStart.message);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard can be blocked; the message is shown on screen to type by hand.
+    }
+  };
 
   const run = async (fn: () => Promise<void>) => {
     setNotice(null);
@@ -275,7 +329,60 @@ export const WhatsAppTab: React.FC = () => {
           </div>
         )}
 
-        {status && status.available && !status.linked && (
+        {status && status.linkByMessage && !status.linked && (
+          <div className="space-y-4">
+            {!linkStart ? (
+              <div className="space-y-3">
+                <p className={`text-sm ${subtle}`}>
+                  Connect the WhatsApp number you use for your business. You will send one message from it to TANEXPO. It is free.
+                </p>
+                <button type="button" disabled={busy} onClick={startLink} className={`${primaryBtn} w-full sm:w-auto`}>
+                  Connect WhatsApp
+                </button>
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-[#FAF7F2] dark:bg-[#101914] border border-[#E8DFC9] dark:border-[#23352A] space-y-4">
+                <ol className={`text-sm ${subtle} space-y-1.5 list-decimal pl-5`}>
+                  <li>Open WhatsApp on the phone with your business number.</li>
+                  <li>Send the message below to TANEXPO. Do not change it.</li>
+                  <li>Come back here. This page updates by itself.</li>
+                </ol>
+                <a
+                  href={linkStart.waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[48px] w-full sm:w-auto px-5 rounded-xl bg-[#1FA855] hover:bg-[#178A45] text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Open WhatsApp and send
+                </a>
+                <div className="space-y-1.5">
+                  <p className={`text-xs ${subtle}`}>
+                    Or send this message to <span className={`font-bold ${strong}`} data-no-translate>{prettyNumber(linkStart.businessNumber)}</span>:
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code
+                      data-no-translate
+                      className={`flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] font-mono text-base font-bold tracking-wider ${strong}`}
+                    >
+                      {linkStart.message}
+                    </code>
+                    <button type="button" onClick={() => void copyMessage()} className={ghostBtn} aria-label="Copy message">
+                      <Copy className="w-4 h-4" />
+                      <span>{copied ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+                <p className={`text-xs ${subtle} flex items-center gap-2`} role="status">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Waiting for your message. The code works for 30 minutes.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {status && status.available && !status.linked && !status.linkByMessage && (
           <div className="space-y-4">
             <form onSubmit={requestCode} className="flex flex-col sm:flex-row gap-3">
               <label className="flex-1 flex flex-col gap-1.5">

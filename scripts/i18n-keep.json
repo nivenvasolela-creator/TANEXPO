@@ -181,5 +181,8 @@
  "?ticket={0}",
  "local-{0}",
  "tx-{0}",
- "tx-{0}-{1}{2}"
+ "tx-{0}-{1}{2}",
+ "WHATSAPP_ENABLED=true",
+ "WHATSAPP_PUBLIC_NUMBER{0}",
+ "· API"
 ]

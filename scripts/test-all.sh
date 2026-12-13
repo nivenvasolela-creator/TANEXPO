@@ -41,7 +41,7 @@ run_suite() {
     echo "FAIL [$name] server did not start"; tail -20 "$dir/server.log"
     kill "$pid" 2>/dev/null; FAILED=1; return
   fi
-  if BASE_URL="http://127.0.0.1:$PORT/api" PG_DATA_DIR="$dir/pg" \
+  if BASE_URL="http://127.0.0.1:$PORT/api" PG_DATA_DIR="$dir/pg" SUITE_DATABASE_URL="$dburl" \
        ADMIN_SEED_EMAIL="$ADMIN_EMAIL" ADMIN_SEED_PASSWORD="$ADMIN_PASSWORD" \
        "$@" > "$dir/out.log" 2>&1; then
     echo "ok    $name: $(tail -1 "$dir/out.log")"
@@ -54,6 +54,7 @@ run_suite() {
 run_suite security bash scripts/security-test.sh
 run_suite integrity node scripts/integrity-test.mjs
 run_suite whatsapp node scripts/whatsapp-test.mjs
+run_suite whatsapp_live node scripts/whatsapp-live-test.mjs
 run_suite media node scripts/media-test.mjs
 run_suite hardening node scripts/hardening-test.mjs
 run_suite money node scripts/money-test.mjs

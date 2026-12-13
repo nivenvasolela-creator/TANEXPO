@@ -363,6 +363,14 @@ async function initSchemaAndSeed(database: DbQueryable) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS whatsapp_link_codes (
+      provider_id INTEGER PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      code_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS provider_payout_settings (
       provider_id INTEGER PRIMARY KEY,
       rail TEXT NOT NULL,
