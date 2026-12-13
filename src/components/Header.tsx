@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, Suspense, lazy } from 
 import { PersonalPrefs } from './shared/PersonalPrefs';
 import { useApp } from '../context/AppContext';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
+import { ChangePasswordModal } from './shared/ChangePasswordModal';
 import { PWAInstallButton } from './pwa/PWAControls';
 
 const AdminDeskModal = lazy(() =>
@@ -29,7 +30,8 @@ import {
   Moon,
   Trash2,
   X,
-  Wallet
+  Wallet,
+  KeyRound
 } from 'lucide-react';
 import { BrandMark } from './shared/BrandMark';
 import { useCompactTitle, useScrollCompact } from '../hooks/uiStores';
@@ -70,6 +72,7 @@ export const Header: React.FC = () => {
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -444,6 +447,18 @@ export const Header: React.FC = () => {
                     <span>Switch Role / Account</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsUserMenuOpen(false);
+                      setIsPasswordModalOpen(true);
+                    }}
+                    className="w-full min-h-[40px] text-left px-3.5 py-2 hover:bg-zinc-50 dark:hover:bg-[#1A2820] text-zinc-700 dark:text-[#EDF3EF] flex items-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#D97843]" />
+                    <span>Change password</span>
+                  </button>
+
                   {currentUser.role !== 'admin' && (
                     <button
                       type="button"
@@ -487,6 +502,7 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
+      <ChangePasswordModal open={isPasswordModalOpen} onClose={() => setIsPasswordModalOpen(false)} />
       {isDeleteModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"

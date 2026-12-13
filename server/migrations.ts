@@ -113,6 +113,27 @@ export const MIGRATIONS: Migration[] = [
            AND COALESCE(data->>'hidden', 'false') <> 'true';
       `);
     }
+  },
+  {
+    version: 6,
+    name: 'one_booking_per_request',
+    up: async (tx) => {
+      // Two "accept quote" taps sent at the same moment could both pass the app's check and make
+      // two bookings for one request. The database now refuses the second. Older duplicates (if a
+      // database has any) are left as they are and the rule is skipped there, so startup never fails.
+      const dup = await tx.query<any>(
+        `SELECT lead_id FROM bookings WHERE lead_id IS NOT NULL AND status <> 'Cancelled'
+          GROUP BY lead_id HAVING COUNT(*) > 1 LIMIT 1`
+      );
+      if (dup.rows.length) {
+        console.warn('[DB] Some requests already have two open bookings; the one-booking rule was not added.');
+        return;
+      }
+      await tx.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS bookings_one_open_per_lead
+          ON bookings (lead_id) WHERE lead_id IS NOT NULL AND status <> 'Cancelled';
+      `);
+    }
   }
 ];
 

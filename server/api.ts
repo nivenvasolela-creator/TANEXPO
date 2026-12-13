@@ -29,7 +29,7 @@ import {
   getDarTodayStr,
   getGeoapifyKey
 } from './config.js';
-import { normalizePhone } from './phone.js';
+import { normalizePhone, isPlausibleEmail } from './phone.js';
 import { whatsappRouter, notifyOperatorNewLead } from './whatsapp.js';
 import { runScheduledJobs } from './scheduler.js';
 import { mediaRouter, removeListingMediaFiles } from './media.js';
@@ -92,12 +92,58 @@ function parsePositiveInt(val: unknown): number | null {
 }
 
 function isValidEmail(val: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
+  return isPlausibleEmail(val);
 }
 
 function getUserProviderId(user: NonNullable<Request['authUser']>): number | null {
   const pid = user.providerProfile?.providerId;
   return parsePositiveInt(pid);
+}
+
+const textField = (v: unknown, max: number): string | undefined =>
+  typeof v === 'string' && v.length <= max ? v.trim() : undefined;
+const textList = (v: unknown, maxItems: number, maxLen: number): string[] | undefined =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && !!x.trim() && x.length <= maxLen).map((x) => x.trim()).slice(0, maxItems)
+    : undefined;
+
+/**
+ * Only the fields the business-profile form edits, each with a length limit. Anything else the
+ * browser sends (junk, or fields the server manages: providerId, verification, WhatsApp link,
+ * consent dates, staff flag) is dropped, so a profile cannot be used to fill the database.
+ */
+function cleanProviderPatch(pp: any): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!pp || typeof pp !== 'object') return out;
+  const set = (k: string, v: unknown) => {
+    if (v !== undefined) out[k] = v;
+  };
+  set('businessName', textField(pp.businessName, 120) || undefined);
+  set('legalName', textField(pp.legalName, 140));
+  set('providerTypes', textList(pp.providerTypes, 10, 60));
+  if (VALID_CATEGORIES.has(pp.primaryCategory)) out.primaryCategory = pp.primaryCategory;
+  set('location', textField(pp.location, 100));
+  set('region', textField(pp.region, 120));
+  set('phone', textField(pp.phone, 40));
+  set('email', textField(pp.email, 120));
+  set('talaLicense', textField(pp.talaLicense, 80));
+  if (Number.isFinite(Number(pp.setupCompleteness))) out.setupCompleteness = Math.max(0, Math.min(100, Math.round(Number(pp.setupCompleteness))));
+  set('about', textField(pp.about, 2500));
+  set('fleetInfo', textField(pp.fleetInfo, 400));
+  set('languages', textList(pp.languages, 10, 40));
+  if (typeof pp.showContactAfterBooking === 'boolean') out.showContactAfterBooking = pp.showContactAfterBooking;
+  return out;
+}
+
+/** Ends every session of a user except the one making the request (after a password or email change). */
+async function endOtherSessions(userId: string, keepToken: string | undefined): Promise<void> {
+  const db = await getDb();
+  if (keepToken) {
+    await db.query('DELETE FROM app_sessions WHERE user_id = $1 AND token <> $2', [userId, hashSessionToken(keepToken)]);
+  } else {
+    await db.query('DELETE FROM app_sessions WHERE user_id = $1', [userId]);
+  }
+  await db.query('DELETE FROM event_tickets WHERE session_hash NOT IN (SELECT token FROM app_sessions)').catch(() => undefined);
 }
 
 /** The Free plan allows a few active packages; Pro and Business are unlimited. */
@@ -112,6 +158,9 @@ async function packageLimitError(providerId: number, exceptListingId: number | n
   if (Number(r.rows[0]?.n || 0) < limits.maxActivePackages) return null;
   return `The Free plan includes ${limits.maxActivePackages} active packages. Pause one, or upgrade to Pro for unlimited packages.`;
 }
+
+/** Every package (active or paused) can hold photos and videos: a ceiling per operator. */
+const MAX_PACKAGES_PER_OPERATOR = 60;
 
 function isFutureBookingDate(dateStr: unknown): boolean {
   if (typeof dateStr !== 'string') return false;
@@ -271,6 +320,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
 
     let sanitizedTouristProfile = null;
     let sanitizedProviderProfile = null;
+    let newProviderInsert: ((tx: any) => Promise<void>) | null = null;
 
     const legalConsentAt = (req.body as any)?.acceptedLegalTerms === true ? createdAt : undefined;
 
@@ -284,7 +334,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
         travelParty: ['solo', 'couple', 'family', 'group'].includes(tp.travelParty)
           ? tp.travelParty
           : 'couple',
-        interests: Array.isArray(tp.interests) ? tp.interests.slice(0, 10) : ['safari'],
+        interests: textList(tp.interests, 10, 40) || ['safari'],
         ...(legalConsentAt ? { legalConsentAt } : {}),
         ...(tp.budgetPreference && ['budget', 'midrange', 'luxury'].includes(tp.budgetPreference)
           ? { budgetPreference: tp.budgetPreference }
@@ -320,9 +370,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
       sanitizedProviderProfile = {
         businessName,
         legalName: isNonEmptyString(pp.legalName, 140) ? pp.legalName.trim() : `${businessName} Ltd.`,
-        providerTypes: Array.isArray(pp.providerTypes)
-          ? pp.providerTypes.filter((t: unknown) => typeof t === 'string').slice(0, 10)
-          : ['Tour operator'],
+        providerTypes: textList(pp.providerTypes, 10, 60) || ['Tour operator'],
         primaryCategory: category,
         location,
         region,
@@ -334,10 +382,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
         setupCompleteness: talaLicense ? 85 : 65,
         about: isNonEmptyString(pp.about, 2000) ? pp.about.trim() : '',
         fleetInfo: isNonEmptyString(pp.fleetInfo, 300) ? pp.fleetInfo.trim() : undefined,
-        languages:
-          Array.isArray(pp.languages) && pp.languages.length > 0
-            ? pp.languages.filter((l: unknown) => typeof l === 'string').slice(0, 10)
-            : ['English', 'Swahili'],
+        languages: textList(pp.languages, 10, 40)?.length ? textList(pp.languages, 10, 40)! : ['English', 'Swahili'],
         ...(legalConsentAt ? { legalConsentAt } : {}),
         providerId: pId
       };
@@ -369,23 +414,28 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
         officeAddress: `${location}, ${region}, Tanzania`
       };
 
-      await db.query(
-        `INSERT INTO providers (id, category, name, owner_user_id, verified, verification_status, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          pId,
-          newProviderObj.category,
-          newProviderObj.name,
-          userId,
-          false,
-          initialVerificationStatus,
-          JSON.stringify(newProviderObj)
-        ]
-      );
-      await maybeEnrollFounding(db, pId);
+      newProviderInsert = async (tx: any) => {
+        await tx.query(
+          `INSERT INTO providers (id, category, name, owner_user_id, verified, verification_status, data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            pId,
+            newProviderObj.category,
+            newProviderObj.name,
+            userId,
+            false,
+            initialVerificationStatus,
+            JSON.stringify(newProviderObj)
+          ]
+        );
+        await maybeEnrollFounding(tx, pId);
+      };
     }
 
-    await db.query(
+    // The business and its owner's account are created together or not at all.
+    await db.transaction(async (tx) => {
+    if (newProviderInsert) await newProviderInsert(tx);
+    await tx.query(
       `INSERT INTO users (id, email, phone, password_hash, name, role, tourist_profile, provider_profile, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
@@ -400,6 +450,7 @@ apiRouter.post('/auth/register', registerRateLimiter, async (req: Request, res: 
         createdAt
       ]
     );
+    });
 
     const token = generateToken();
     const tokenHash = hashSessionToken(token);
@@ -552,6 +603,34 @@ apiRouter.post('/auth/logout', async (req: Request, res: Response) => {
   }
 });
 
+// Change password: needs the current one; every other signed-in phone is signed out.
+apiRouter.put('/auth/password', requireAuth, passwordCheckLimiter, async (req: Request, res: Response) => {
+  try {
+    const authUser = req.authUser!;
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'The new password must be 8 to 128 characters' });
+      return;
+    }
+    const db = await getDb();
+    const row = (await db.query<any>('SELECT password_hash FROM users WHERE id = $1', [authUser.id])).rows[0];
+    if (!row || typeof currentPassword !== 'string' || !(await verifyPassword(currentPassword, row.password_hash)).valid) {
+      res.status(403).json({ error: 'Your current password is not right' });
+      return;
+    }
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'Choose a password you have not used here' });
+      return;
+    }
+    await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [await hashPassword(newPassword), authUser.id]);
+    await endOtherSessions(authUser.id, authUser.token);
+    await audit(db, { actorUserId: authUser.id, actorRole: authUser.role, action: 'account.password_changed', entity: 'user', entityId: authUser.id }).catch(() => undefined);
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: 'Could not change the password' });
+  }
+});
+
 // Update authenticated user's profile
 apiRouter.put('/auth/profile', requireAuth, catalogWriteLimiter, async (req: Request, res: Response) => {
   try {
@@ -579,10 +658,14 @@ apiRouter.put('/auth/profile', requireAuth, catalogWriteLimiter, async (req: Req
         res.status(400).json({ error: 'Invalid providerProfile payload' });
         return;
       }
+      if (user.role === 'tourist') {
+        res.status(403).json({ error: 'Only operators have a business profile' });
+        return;
+      }
       const existingProviderProfile = user.providerProfile || {};
       const mergedProvider = {
         ...existingProviderProfile,
-        ...providerProfile,
+        ...cleanProviderPatch(providerProfile),
         // Never let non-admin overwrite providerId or verificationStatus
         providerId: existingProviderProfile.providerId,
         verificationStatus:
@@ -662,6 +745,9 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
             );
           }
           await tx.query('DELETE FROM provider_payout_settings WHERE provider_id = $1', [pid]);
+          // Staff logins belong to the business: they end with it (they could read travelers' data).
+          await tx.query('DELETE FROM app_sessions WHERE user_id IN (SELECT id FROM users WHERE staff_of_provider = $1)', [pid]);
+          await tx.query('DELETE FROM users WHERE staff_of_provider = $1', [pid]);
           const lRes = await tx.query<any>('SELECT id, data FROM listings WHERE provider_id = $1', [pid]);
           for (const row of lRes.rows) {
             const inactiveListing = { ...row.data, active: false };
@@ -885,10 +971,14 @@ apiRouter.put('/users/:id', requireAuth, catalogWriteLimiter, async (req: Reques
         res.status(400).json({ error: 'Invalid providerProfile' });
         return;
       }
+      if (existingRow.role === 'tourist') {
+        res.status(403).json({ error: 'Only operators have a business profile' });
+        return;
+      }
       const existingPp = existingRow.provider_profile || {};
       nextProviderProfile = {
         ...existingPp,
-        ...providerProfile,
+        ...cleanProviderPatch(providerProfile),
         providerId: existingPp.providerId,
         verificationStatus:
           authUser.role === 'admin' && VALID_VERIFICATION_STATUSES.has(providerProfile.verificationStatus)
@@ -899,6 +989,27 @@ apiRouter.put('/users/:id', requireAuth, catalogWriteLimiter, async (req: Reques
 
     const nextEmail = email !== undefined ? (email ? email.trim().toLowerCase() : null) : existingRow.email;
     const finalPhone = nextNormalizedPhone !== undefined ? nextNormalizedPhone : existingRow.phone;
+    if (!nextEmail && !finalPhone) {
+      res.status(400).json({ error: 'Keep an email or a phone number to sign in with' });
+      return;
+    }
+    if (nextEmail && nextEmail !== (existingRow.email || null)) {
+      const emailConflict = await db.query<any>('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [nextEmail, id]);
+      if (emailConflict.rows.length > 0) {
+        res.status(409).json({ error: 'An account with this email already exists' });
+        return;
+      }
+    }
+    // The sign-in email or phone is what an account is recovered with: changing your own needs your
+    // password, so a phone left signed in (or a stolen session) cannot take the account over.
+    const signInChanged = nextEmail !== (existingRow.email || null) || finalPhone !== (existingRow.phone || null);
+    if (signInChanged && authUser.id === id) {
+      const pw = (req.body as any)?.currentPassword;
+      if (typeof pw !== 'string' || !(await verifyPassword(pw, existingRow.password_hash)).valid) {
+        res.status(403).json({ error: 'Enter your current password to change your sign-in email or phone' });
+        return;
+      }
+    }
 
     await db.query(
       `UPDATE users
@@ -917,6 +1028,11 @@ apiRouter.put('/users/:id', requireAuth, catalogWriteLimiter, async (req: Reques
         id
       ]
     );
+
+    if (signInChanged) {
+      await endOtherSessions(id, authUser.id === id ? authUser.token : undefined);
+      await audit(db, { actorUserId: authUser.id, actorRole: authUser.role, action: 'account.signin_changed', entity: 'user', entityId: id }).catch(() => undefined);
+    }
 
     const userRes = await db.query<any>(
       'SELECT id, email, phone, name, role, tourist_profile, provider_profile, created_at FROM users WHERE id = $1',
@@ -1101,8 +1217,9 @@ async function handleUpdateProvider(req: Request, res: Response) {
 
     const row = existingRes.rows[0];
     const userProviderId = getUserProviderId(authUser);
+    // A business without an owner (closed, or an old seeded one) is never handed to a staff login.
     const isOwner =
-      row.owner_user_id === authUser.id || (!row.owner_user_id && userProviderId === id);
+      row.owner_user_id === authUser.id || (!row.owner_user_id && !authUser.staffOf && userProviderId === id);
 
     if (authUser.role !== 'admin' && !isOwner) {
       res.status(403).json({ error: 'Forbidden: you can only modify your own provider profile' });
@@ -1128,14 +1245,19 @@ async function handleUpdateProvider(req: Request, res: Response) {
       typeof existing.talaLicense === 'string' &&
       existing.talaLicense !== 'TALA-PENDING-REVIEW' &&
       body.talaLicense.trim().toUpperCase() !== existing.talaLicense.trim().toUpperCase();
+    // Same for a new business name: Verified was given to the business with the old name, and a
+    // verified operator must not be able to rename itself into a copy of another business.
+    const normName = (v: unknown) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const nameChanged = isNonEmptyString(body.name, 140) && normName(body.name) !== normName(existing.name);
+    const needsRecheck = (licenceChanged || nameChanged) && authUser.role !== 'admin';
     const nextVerified = authUser.role === 'admin' && body.verified !== undefined
       ? Boolean(body.verified)
-      : licenceChanged && authUser.role !== 'admin'
+      : needsRecheck
       ? false
       : Boolean(existing.verified);
     const nextVerificationStatus = nextVerified
       ? 'tanexpo_verified'
-      : licenceChanged && existing.verified && authUser.role !== 'admin'
+      : needsRecheck && existing.verified
       ? 'under_review'
       : row.verification_status || 'application_submitted';
 
@@ -1244,7 +1366,7 @@ async function loadOwnedProvider(req: Request, res: Response): Promise<number | 
     return null;
   }
   const isOwner =
-    r.rows[0].owner_user_id === authUser.id || (!r.rows[0].owner_user_id && getUserProviderId(authUser) === id);
+    r.rows[0].owner_user_id === authUser.id || (!r.rows[0].owner_user_id && !authUser.staffOf && getUserProviderId(authUser) === id);
   if (authUser.role !== 'admin' && !isOwner) {
     res.status(403).json({ error: 'Forbidden: you can only manage your own payout account' });
     return null;
@@ -1326,6 +1448,16 @@ apiRouter.put(
            account_name = EXCLUDED.account_name, updated_at = EXCLUDED.updated_at`,
         [id, rail, account, body.accountName.trim(), now]
       );
+      // Where money goes is recorded (who changed it and the last 4 digits), for the Money desk.
+      await audit(db, {
+        actorUserId: authUser.id,
+        actorRole: authUser.role,
+        action: 'payout_account.changed',
+        entity: 'provider',
+        entityId: id,
+        providerId: id,
+        detail: { rail, last4: String(account).slice(-4) }
+      }).catch(() => undefined);
       // Shares that were waiting for this account are sent now.
       void releaseWaitingPayouts(id).catch(() => undefined);
       res.json({ success: true, payout: { rail, account, accountName: body.accountName.trim(), updatedAt: now } });
@@ -1612,6 +1744,14 @@ apiRouter.post(
         return;
       }
 
+      if (authUser.role !== 'admin') {
+        // Paused packages also hold photos and videos, so every operator has a ceiling.
+        const total = await db.query<any>('SELECT COUNT(*)::int AS n FROM listings WHERE provider_id = $1', [targetProviderId]);
+        if (Number(total.rows[0]?.n || 0) >= MAX_PACKAGES_PER_OPERATOR) {
+          res.status(403).json({ error: `You can keep up to ${MAX_PACKAGES_PER_OPERATOR} packages. Delete old ones to add more.` });
+          return;
+        }
+      }
       if (authUser.role !== 'admin' && body.active !== false) {
         const limitError = await packageLimitError(targetProviderId, null);
         if (limitError) {
@@ -1881,6 +2021,10 @@ apiRouter.post(
   }
 );
 
+/** Limits that keep one conversation from filling the database. */
+const MAX_MESSAGES_PER_SEND = 10;
+const MAX_MESSAGES_PER_LEAD = 400;
+
 apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, res: Response) => {
   try {
     const id = parsePositiveInt(req.params.id);
@@ -1934,17 +2078,22 @@ apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, re
       });
     } else if (Array.isArray(body.messages) && body.messages.length > nextMessages.length) {
       // Compatibility with full messages array sent by UI: only accept the newly appended message(s), forced to caller role
-      const appended = body.messages.slice(nextMessages.length);
+      // A phone that was offline may send a few queued messages at once, never hundreds.
+      const appended = body.messages.slice(nextMessages.length, nextMessages.length + MAX_MESSAGES_PER_SEND);
       for (const m of appended) {
         if (m && typeof m.text === 'string' && m.text.trim() && m.text.trim().length <= 2000) {
           nextMessages.push({
-            id: typeof m.id === 'string' ? m.id : `msg-${Date.now()}`,
+            id: typeof m.id === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(m.id) ? m.id : `msg-${Date.now()}-${nextMessages.length}`,
             sender: isProviderOwner ? 'provider' : isAdmin && m.sender === 'provider' ? 'provider' : 'tourist',
             text: m.text.trim(),
-            timestamp: typeof m.timestamp === 'string' ? m.timestamp : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            timestamp: typeof m.timestamp === 'string' && m.timestamp.length <= 40 ? m.timestamp : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           });
         }
       }
+    }
+    if (nextMessages.length > MAX_MESSAGES_PER_LEAD && nextMessages.length > (existingData.messages?.length || 0)) {
+      res.status(409).json({ error: 'This conversation is full. Continue on WhatsApp or by phone.' });
+      return;
     }
 
     if (isTouristOwner && !isAdmin) {
@@ -2320,7 +2469,11 @@ apiRouter.post(
 
       res.status(201).json({ success: true, booking: newBooking });
     } catch (err: any) {
-      console.error('Error in POST /api/bookings:', err);
+      if (err?.code === '23505' && /bookings_one_open_per_lead/.test(String(err?.message || err?.constraint || ''))) {
+        res.status(409).json({ error: 'A booking already exists for this request.' });
+        return;
+      }
+      console.error('Error in POST /api/bookings:', err?.message || err);
       res.status(500).json({ error: 'Failed to create booking' });
     }
   }

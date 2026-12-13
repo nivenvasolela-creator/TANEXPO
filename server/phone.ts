@@ -46,3 +46,19 @@ export function maskPhone(phone: string | null | undefined): string {
   if (s.length <= 3) return '***';
   return '*'.repeat(Math.max(3, s.length - 3)) + s.slice(-3);
 }
+
+/**
+ * Email check without a regular expression. The old pattern (/^[^\s@]+@[^\s@]+\.[^\s@]+$/)
+ * backtracks on input like "a@....." and one 60 KB sign-up froze the whole server for seconds
+ * (a 2 MB one for hours). This runs in a single pass and refuses anything longer than 254.
+ */
+export function isPlausibleEmail(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const v = raw.trim();
+  if (v.length < 5 || v.length > 254 || /\s/.test(v)) return false;
+  const at = v.indexOf('@');
+  if (at < 1 || at !== v.lastIndexOf('@')) return false;
+  const domain = v.slice(at + 1);
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
