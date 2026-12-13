@@ -31,6 +31,7 @@ const PICKUP_SUGGESTIONS = [
 
 export { estimateTripTZS } from '../../utils/pricing';
 import { estimateTripTZS } from '../../utils/pricing';
+import { getTaste } from '../../personal/taste';
 
 const formatTZS = (n: number) => n.toLocaleString('en-US');
 
@@ -52,7 +53,8 @@ export const BookingRequestModal: React.FC = () => {
   const [name, setName] = useState(realUser?.name || '');
   const [contact, setContact] = useState(realUser?.email || realUser?.phone || '');
   const [date, setDate] = useState('');
-  const [groupSize, setGroupSize] = useState(2);
+  // Starts from the group size this traveler usually asks for (learned on their phone).
+  const [groupSize, setGroupSize] = useState(() => Math.min(30, getTaste().group || 2));
   const [budgetTZS, setBudgetTZS] = useState('');
   // Until the traveler types their own budget, it follows the package price x group size.
   const [budgetEdited, setBudgetEdited] = useState(false);

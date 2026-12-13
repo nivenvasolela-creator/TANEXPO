@@ -46,6 +46,7 @@ import { commissionRateFor, getFreeCommissionRate, maybeEnrollFounding, planLimi
 import { twoFactorRouter, checkTotp, requireTotpIfEnabled } from './totp.js';
 import { businessRouter } from './business.js';
 import { errorsRouter } from './errors.js';
+import { smartRouter } from './smart.js';
 import { bookingPaid, createCancellationRefund } from './payments/service.js';
 import { daysUntilTrip, refundShare, refundSplit, type CancelledBy } from '../src/utils/billing.js';
 import { paymentsRouter } from './payments/routes.js';
@@ -631,6 +632,8 @@ apiRouter.delete('/auth/account', requireAuth, passwordCheckLimiter, async (req:
     await db.transaction(async (tx) => {
       await tx.query('DELETE FROM app_sessions WHERE user_id = $1', [authUser.id]);
       await tx.query('DELETE FROM saved_providers WHERE user_id = $1', [authUser.id]);
+      await tx.query('DELETE FROM user_prefs WHERE user_id = $1', [authUser.id]);
+      await tx.query('DELETE FROM rebook_suggestions WHERE tourist_user_id = $1', [authUser.id]);
 
       if (authUser.role === 'provider' && !authUser.staffOf) {
         const pid = getUserProviderId(authUser);
@@ -1973,8 +1976,18 @@ apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, re
       }
     }
 
+    // How fast the operator first answers (learned for their insights).
+    const operatorActed =
+      (isProviderOwner || isAdmin) &&
+      (nextMessages.length > (existingData.messages?.length || 0) || nextQuote !== (existingData.quote ?? null) || nextStatus !== existingData.status);
+    const firstReply =
+      operatorActed && existingData.firstReplyMinutes === undefined && Date.parse(existingData.createdAt)
+        ? { firstReplyMinutes: Math.max(0, Math.round((Date.now() - Date.parse(existingData.createdAt)) / 60000)) }
+        : {};
+
     const updatedLead = {
       ...existingData,
+      ...firstReply,
       status: nextStatus,
       quote: nextQuote,
       messages: nextMessages,
@@ -2122,20 +2135,33 @@ apiRouter.post(
       }
 
       const listingId = leadRow ? parsePositiveInt(leadRow.data?.listingId) : parsePositiveInt(body.listingId);
-      if (!listingId) {
+      // A quoted custom request (e.g. forwarded on WhatsApp) can be booked without a package.
+      const quotedCustom =
+        !!leadRow && !listingId && Number(leadRow.data?.quote?.total) > 0 && isNonEmptyString(leadRow.data?.listingTitle, 200);
+      if (!listingId && !quotedCustom) {
         res.status(400).json({ error: 'Valid listingId (or leadId with valid listing) is required' });
         return;
       }
 
-      const listingRes = await db.query<any>(
-        'SELECT id, provider_id, title, data FROM listings WHERE id = $1',
-        [listingId]
-      );
-      if (!listingRes.rows.length) {
-        res.status(404).json({ error: 'Listing not found' });
-        return;
+      let listingRow: any;
+      if (listingId) {
+        const listingRes = await db.query<any>(
+          'SELECT id, provider_id, title, data FROM listings WHERE id = $1',
+          [listingId]
+        );
+        if (!listingRes.rows.length) {
+          res.status(404).json({ error: 'Listing not found' });
+          return;
+        }
+        listingRow = listingRes.rows[0];
+      } else {
+        listingRow = {
+          id: null,
+          provider_id: leadRow.provider_id,
+          title: String(leadRow.data.listingTitle),
+          data: { priceTZS: Number(leadRow.data.quote.total), unit: 'per group' }
+        };
       }
-      const listingRow = listingRes.rows[0];
 
       if (
         !leadRow &&
@@ -2830,6 +2856,8 @@ apiRouter.post(
         DELETE FROM provider_payout_settings;
         DELETE FROM providers;
         DELETE FROM saved_providers;
+        DELETE FROM user_prefs;
+        DELETE FROM rebook_suggestions;
       `);
 
       for (const p of initialProviders) {
@@ -2961,6 +2989,7 @@ apiRouter.use('/payments', paymentsRouter);
 apiRouter.use(businessRouter);
 apiRouter.use(twoFactorRouter);
 apiRouter.use(errorsRouter);
+apiRouter.use(smartRouter);
 
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found' });

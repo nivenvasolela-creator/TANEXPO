@@ -4,23 +4,11 @@ import { useApp } from '../../context/AppContext';
 import type { CategoryId, DestinationPlace } from '../../types';
 import { DESTINATION_COORDINATES, LatLng, distanceKm, formatDistance } from '../../data/placeCoordinates';
 import { photoProps } from '../../utils/images';
+import { goodInMonth } from '../../utils/season';
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** True if the guide's "best time to visit" text covers this month (0-11). Understands "Year-round" and "June to October" / "November - May" ranges. */
-export function goodInMonth(bestTime: string, month: number): boolean {
-  const text = bestTime.toLowerCase();
-  if (/year[\s-]*round/.test(text)) return true;
-  const re = new RegExp(`(${MONTHS.join('|')})\\s*(?:to|-|–|—|through|until)\\s*(?:late |early |mid[- ])?(${MONTHS.join('|')})`, 'g');
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const a = MONTHS.indexOf(m[1]);
-    const b = MONTHS.indexOf(m[2]);
-    if (a <= b ? month >= a && month <= b : month >= a || month <= b) return true;
-  }
-  return false;
-}
+export { goodInMonth };
 
 export const PlacesExplore: React.FC = () => {
   const { destinations, categories, providers, setSelectedDestination, setTouristTab, setHomeCategory, setMapFocus, language } = useApp();

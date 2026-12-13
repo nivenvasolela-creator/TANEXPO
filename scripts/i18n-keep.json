@@ -153,5 +153,6 @@
  "{0}-1280.webp",
  "Pro",
  "Business",
- "tanexpo-{0}.csv"
+ "tanexpo-{0}.csv",
+ "(min-width: 1024px) 23vw, (min-width: 640px) 34vw, 62vw"
 ]

@@ -23,6 +23,9 @@ const ViewFallback: React.FC = () => (
   </div>
 );
 
+const PayLinkModal = React.lazy(() =>
+  import('./components/tourist/PayLinkModal').then((m) => ({ default: m.PayLinkModal }))
+);
 const PhotoCreditsModal = React.lazy(() =>
   import('./components/legal/PhotoCreditsModal').then((m) => ({ default: m.PhotoCreditsModal }))
 );
@@ -30,7 +33,7 @@ const PhotoCreditsModal = React.lazy(() =>
 const MainLayout: React.FC = () => {
   const [showPhotoCredits, setShowPhotoCredits] = useState(false);
   const closePhotoCredits = React.useCallback(() => setShowPhotoCredits(false), []);
-  const { currentView, touristTab, setTouristTab, isOnboardingOpen, activeLegalDoc, language, openLegalDoc } = useApp();
+  const { currentView, touristTab, setTouristTab, isOnboardingOpen, activeLegalDoc, language, openLegalDoc, payLinkToken } = useApp();
 
   // Sync <html lang> and SEO robots directive for private/dashboard routes
   useEffect(() => {
@@ -82,6 +85,14 @@ const MainLayout: React.FC = () => {
         </ErrorBoundary>
       )}
 
+      {/* A pay link from WhatsApp: shown over any screen, and again after signing in */}
+      {payLinkToken && !isOnboardingOpen && (
+        <ErrorBoundary fallbackTitle="Quote could not be opened">
+          <Suspense fallback={null}>
+            <PayLinkModal />
+          </Suspense>
+        </ErrorBoundary>
+      )}
       {activeLegalDoc && (
         <ErrorBoundary fallbackTitle="Legal document viewer encountered an error">
           <Suspense fallback={null}>

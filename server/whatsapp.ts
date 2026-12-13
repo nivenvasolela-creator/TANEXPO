@@ -11,6 +11,7 @@ import {
   isWhatsAppSimulatorAllowed
 } from './config.js';
 import { maskPhone, normalizePhone } from './phone.js';
+import { applyQuote, draftQuote, ensurePayToken, payShareText, payUrl } from './smart.js';
 
 /*
  * TANEXPO WhatsApp layer. ONE TANEXPO business number on Meta's Cloud API.
@@ -377,6 +378,11 @@ export async function notifyProviderOnce(params: {
 
 export async function notifyOperatorNewLead(providerId: number, lead: any): Promise<boolean> {
   try {
+    const draft = await draftQuote(await getDb(), providerId, lead, { useAi: false }).catch(() => null);
+    const draftLine = (lang: Lang) =>
+      draft
+        ? L(lang, `Draft quote: ${tzs(draft.total)} (${draft.listingTitle}). SEND ${lead.id} to send it.\n`, `Bei iliyoandaliwa: ${tzs(draft.total)} (${draft.listingTitle}). TUMA ${lead.id} kuituma.\n`)
+        : '';
     const result = await notifyProviderOnce({
       notificationKey: `new_lead_alert:${lead.id}:prov:${providerId}`,
       providerId,
@@ -390,7 +396,9 @@ export async function notifyOperatorNewLead(providerId: number, lead: any): Prom
             `Date: ${prettyDate(String(lead.date), lang)}\n` +
             (lead.budgetTZS ? `Budget: ${lead.budgetTZS}\n` : '') +
             (lead.pickupLocation ? `Pickup: ${lead.pickupLocation}\n` : '') +
-            `\nReply:\n` +
+            `\n` +
+            draftLine(lang) +
+            `Reply:\n` +
             `ACCEPT ${lead.id}\n` +
             `QUOTE ${lead.id} <amount TZS> [note]\n` +
             `REPLY ${lead.id} <message>`,
@@ -401,6 +409,7 @@ export async function notifyOperatorNewLead(providerId: number, lead: any): Prom
             (lead.budgetTZS ? `Bajeti: ${lead.budgetTZS}\n` : '') +
             (lead.pickupLocation ? `Kuchukuliwa: ${lead.pickupLocation}\n` : '') +
             `\n` +
+            draftLine(lang) +
             `Jibu:\n` +
             `KUBALI ${lead.id}\n` +
             `BEI ${lead.id} <kiasi TZS> [maelezo]\n` +
@@ -726,7 +735,7 @@ async function parseInquiry(rawText: string): Promise<ParsedInquiry> {
 const COMMAND_WORDS = new Set([
   'HELP', 'MSAADA', 'LEADS', 'MAOMBI', 'ACCEPT', 'KUBALI', 'QUOTE', 'BEI', 'REPLY', 'JIBU',
   'LOST', 'FUTA', 'PAUSE', 'SIMAMISHA', 'RESUME', 'ENDELEA', 'DIGEST', 'MUHTASARI',
-  'ENGLISH', 'KISWAHILI', 'SWAHILI', 'VERIFY', 'THIBITISHA', 'STOP', 'START'
+  'ENGLISH', 'KISWAHILI', 'SWAHILI', 'VERIFY', 'THIBITISHA', 'STOP', 'START', 'SEND', 'TUMA'
 ]);
 
 /** Does this free text from an operator look like a customer inquiry rather than a mistyped command? */
@@ -867,6 +876,8 @@ async function createForwardedLead(
     [providerId, leadId, JSON.stringify({ type: 'forwarded_inquiry', usedAi: parsed.usedAi }), senderPhone]
   );
 
+  const draft = await draftQuote(db, providerId, newLead).catch(() => null);
+
   const missing: string[] = [];
   if (!parsed.preferredDate) missing.push(L(lang, 'date', 'tarehe'));
   if (parsed.groupSize === null) missing.push(L(lang, 'group size', 'idadi ya wageni'));
@@ -883,10 +894,20 @@ async function createForwardedLead(
       ? [L(lang, `Not in the message: ${missing.join(', ')}. Ask the customer.`, `Havimo kwenye ujumbe: ${missing.join(', ')}. Muulize mteja.`)]
       : []),
     '',
+    ...(draft
+      ? [
+          L(
+            lang,
+            `Draft quote at your prices: ${tzs(draft.total)} (${draft.listingTitle}, ${draft.travelers} guests). ${draft.basis === 'your_quotes' ? `Based on your last ${draft.samples} quotes.` : 'Your listed price.'}`,
+            `Bei iliyoandaliwa kwa bei zako: ${tzs(draft.total)} (${draft.listingTitle}, wageni ${draft.travelers}). ${draft.basis === 'your_quotes' ? `Kutoka bei zako ${draft.samples} za mwisho.` : 'Bei uliyoorodhesha.'}`
+          ),
+          L(lang, `SEND ${leadId} to send it with a pay link`, `TUMA ${leadId} kuituma pamoja na kiungo cha malipo`)
+        ]
+      : []),
     L(
       lang,
-      `QUOTE ${leadId} <amount TZS> to price it\nLOST ${leadId} if this was a mistake`,
-      `BEI ${leadId} <kiasi TZS> kuweka bei\nFUTA ${leadId} kama ni kosa`
+      `QUOTE ${leadId} <amount TZS> to set your own price\nLOST ${leadId} if this was a mistake`,
+      `BEI ${leadId} <kiasi TZS> kuweka bei yako\nFUTA ${leadId} kama ni kosa`
     )
   ].join('\n');
   await reply(summary, leadId);
@@ -915,7 +936,7 @@ async function handleOperatorMessage(
   const replies: InboundProcessResult['replies'] = [];
 
   // Swahili command words are answered in Swahili even before a language is chosen.
-  const SW_WORDS = new Set(['MSAADA', 'MAOMBI', 'KUBALI', 'BEI', 'JIBU', 'FUTA', 'SIMAMISHA', 'ENDELEA', 'MUHTASARI', 'OMBI', 'KISWAHILI']);
+  const SW_WORDS = new Set(['MSAADA', 'MAOMBI', 'KUBALI', 'BEI', 'JIBU', 'FUTA', 'SIMAMISHA', 'ENDELEA', 'MUHTASARI', 'OMBI', 'KISWAHILI', 'TUMA']);
   let lang: Lang = SW_WORDS.has(firstWord) ? 'sw' : providerLang(providerRow);
 
   const sendReply = async (replyBody: string, leadId?: number) => {
@@ -937,6 +958,7 @@ async function handleOperatorMessage(
         `LEADS — open requests\n` +
         `ACCEPT <id> — mark as contacted\n` +
         `QUOTE <id> <amount TZS> [note] — send a price\n` +
+        `SEND <id> — send the ready draft quote + pay link\n` +
         `REPLY <id> <message> — message the traveler\n` +
         `LOST <id> — close a request\n` +
         `DIGEST — your weekly summary\n` +
@@ -947,6 +969,7 @@ async function handleOperatorMessage(
         `MAOMBI — maombi yaliyo wazi\n` +
         `KUBALI <namba> — weka kuwa umewasiliana\n` +
         `BEI <namba> <kiasi TZS> [maelezo] — tuma bei\n` +
+        `TUMA <namba> — tuma bei iliyoandaliwa + kiungo cha malipo\n` +
         `JIBU <namba> <ujumbe> — mwandikie msafiri\n` +
         `FUTA <namba> — funga ombi\n` +
         `MUHTASARI — muhtasari wa wiki\n` +
@@ -1126,12 +1149,13 @@ async function handleOperatorMessage(
     };
     await db.query('UPDATE leads SET status = $1, data = $2 WHERE id = $3', ['Negotiating', JSON.stringify(updated), targetLeadId]);
 
+    const quotePayUrl = payUrl(await ensurePayToken(db, targetLeadId));
     if (leadRow.tourist_user_id) {
       await sendReply(
         L(
           lang,
-          `Quote sent on request #${targetLeadId}: ${tzs(amount)}, valid until ${prettyDate(validUntil, lang)}. ${leadData.touristName} can see it in TANEXPO now.`,
-          `Bei imetumwa kwa ombi #${targetLeadId}: ${tzs(amount)}, hadi ${prettyDate(validUntil, lang)}. ${leadData.touristName} anaiona TANEXPO sasa.`
+          `Quote sent on request #${targetLeadId}: ${tzs(amount)}, valid until ${prettyDate(validUntil, lang)}. ${leadData.touristName} can see it in TANEXPO now.\nPay link: ${quotePayUrl}`,
+          `Bei imetumwa kwa ombi #${targetLeadId}: ${tzs(amount)}, hadi ${prettyDate(validUntil, lang)}. ${leadData.touristName} anaiona TANEXPO sasa.\nKiungo cha malipo: ${quotePayUrl}`
         ),
         targetLeadId
       );
@@ -1144,15 +1168,47 @@ async function handleOperatorMessage(
         ),
         targetLeadId
       );
+      await sendReply(payShareText(updated, providerRow.name, quotePayUrl, lang) + (note ? `\n${note}` : ''), targetLeadId);
+    }
+    return done(targetLeadId);
+  }
+
+  // SEND <id> / TUMA <id>: send the draft quote made from the operator's own prices
+  if (firstWord === 'SEND' || firstWord === 'TUMA') {
+    const sendMatch = trimmed.match(/^(?:SEND|TUMA)\s+#?(\d+)$/i);
+    if (!sendMatch) {
+      await sendReply(L(lang, 'Example: SEND 12', 'Mfano: TUMA 12'));
+      return done();
+    }
+    const targetLeadId = Number(sendMatch[1]);
+    const leadRow = await findLead(targetLeadId);
+    if (!leadRow) {
+      await sendReply(notFound(targetLeadId));
+      return done();
+    }
+    if (leadRow.status === 'Booked' || leadRow.status === 'Lost') {
+      await sendReply(closedMsg(targetLeadId, leadRow.status));
+      return done(targetLeadId);
+    }
+    const draft = await draftQuote(db, providerId, leadRow.data);
+    if (!draft) {
       await sendReply(
-        `${providerRow.name}\n` +
-          `${leadData.listingTitle}\n` +
-          `${L(lang, 'Price', 'Bei')}: ${tzs(amount)} (${L(lang, `${leadData.groupSize} guests`, `wageni ${leadData.groupSize}`)})\n` +
-          (note ? `${note}\n` : '') +
-          `${L(lang, 'Valid until', 'Inatumika hadi')}: ${prettyDate(validUntil, lang)}`,
+        L(lang, `No package fits request #${targetLeadId}. Set a price: QUOTE ${targetLeadId} <amount TZS>`, `Hakuna kifurushi kinachofaa ombi #${targetLeadId}. Weka bei: BEI ${targetLeadId} <kiasi TZS>`),
         targetLeadId
       );
+      return done(targetLeadId);
     }
+    const updatedLead = await applyQuote(db, targetLeadId, draft);
+    const link = payUrl(await ensurePayToken(db, targetLeadId));
+    await sendReply(
+      L(
+        lang,
+        `Quote sent on request #${targetLeadId}: ${tzs(draft.total)}, valid until ${prettyDate(draft.validUntil, lang)}.${leadRow.tourist_user_id ? '' : ' Forward the next message to your customer.'}`,
+        `Bei imetumwa kwa ombi #${targetLeadId}: ${tzs(draft.total)}, hadi ${prettyDate(draft.validUntil, lang)}.${leadRow.tourist_user_id ? '' : ' Mtumie mteja wako ujumbe unaofuata.'}`
+      ),
+      targetLeadId
+    );
+    await sendReply(payShareText(updatedLead, providerRow.name, link, lang), targetLeadId);
     return done(targetLeadId);
   }
 

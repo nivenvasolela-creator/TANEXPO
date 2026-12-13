@@ -5,6 +5,10 @@ import { useApp } from '../../context/AppContext';
 import { Provider } from '../../types';
 import { Search, Star, ShieldCheck, Heart, ArrowRight, SlidersHorizontal, X, Check } from 'lucide-react';
 import { openSearch } from '../../hooks/uiStores';
+import { useTaste } from '../../personal/taste';
+import { forYou, rankCategoryIds, rankPlaces, rankProviders } from '../../personal/rank';
+import { goodInMonth } from '../../utils/season';
+import { ForYouRow, WelcomeBack } from './ForYou';
 
 /**
  * Home: one search bar, then three calm rows: things to do, places, operators.
@@ -77,10 +81,30 @@ export const TouristHome: React.FC = () => {
     (p) => selectedCategory === 'all' || p.category === selectedCategory || sponsoredIds.has(p.id)
   );
   // Sponsored operators first (clearly labelled), then everyone else in the usual order.
-  const filteredProviders = [...matching.filter((p) => sponsoredIds.has(p.id)), ...matching.filter((p) => !sponsoredIds.has(p.id))];
+  // What the app learned on this phone (needs a few taps before it changes anything).
+  const { taste, strength } = useTaste();
+  const personal = strength >= 3;
+  const others = matching.filter((p) => !sponsoredIds.has(p.id));
+  const filteredProviders = [...matching.filter((p) => sponsoredIds.has(p.id)), ...(personal ? rankProviders(others, listings, taste) : others)];
   const activeCategory = categories.find((c) => c.id === selectedCategory);
   const firstName = !isGuest && currentUser?.name ? currentUser.name.split(' ')[0] : '';
-  const places = destinations.filter((d) => d.featuredImage);
+  const allPlaces = destinations.filter((d) => d.featuredImage);
+  const places = personal ? rankPlaces(allPlaces, taste) : allPlaces;
+  const picks = personal
+    ? forYou({
+        taste,
+        providers,
+        listings,
+        places: allPlaces,
+        categoryLabel: (id) => {
+          const c = categories.find((x) => x.id === id);
+          // "Mountain Climbing & Hiking" -> "mountain climbing": short enough for a label on a photo.
+          return (sw && c?.labelSw ? c.labelSw : c?.label || id).split(/\s*&\s*/)[0].toLowerCase();
+        },
+        categoryPhoto: (id) => categories.find((x) => x.id === id)?.photo,
+        bestThisMonth: (d, m) => goodInMonth(d.bestTimeToVisit, m - 1)
+      })
+    : [];
 
   const categoryPhoto = (p: Provider) => categories.find((c) => c.id === p.category)?.photo || '/photos/serengeti-plains';
 
@@ -121,6 +145,10 @@ export const TouristHome: React.FC = () => {
         </div>
       )}
 
+      <WelcomeBack />
+
+      {picks.length >= 2 && <ForYouRow items={picks} />}
+
       {/* Things to do */}
       <section className="space-y-3">
         <SectionHead title={t('explore.by.exp', 'Things to do in Tanzania')} />
@@ -130,7 +158,7 @@ export const TouristHome: React.FC = () => {
         >
           {[
             { id: 'all' as const, label: sw ? 'Zote' : 'All activities', places: sw ? 'Kila kitu, kote Tanzania' : 'Everything in Tanzania', photo: '/photos/serengeti-plains' },
-            ...categories.map((cat) => ({ id: cat.id, label: sw && cat.labelSw ? cat.labelSw : cat.label, places: cat.sub, photo: cat.photo }))
+            ...(personal ? rankCategoryIds(categories, taste) : categories).map((cat) => ({ id: cat.id, label: sw && cat.labelSw ? cat.labelSw : cat.label, places: cat.sub, photo: cat.photo }))
           ].map((tile) => {
             const isSelected = selectedCategory === tile.id;
             return (

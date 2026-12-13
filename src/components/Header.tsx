@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
+import { PersonalPrefs } from './shared/PersonalPrefs';
 import { useApp } from '../context/AppContext';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { PWAInstallButton } from './pwa/PWAControls';
@@ -319,6 +320,8 @@ export const Header: React.FC = () => {
                     </span>
                   </button>
                 </div>
+
+                <PersonalPrefs />
 
                 {/* Theme (the separate moon button is hidden on phones) */}
                 <div className="space-y-1.5">
