@@ -60,6 +60,8 @@ run_suite hardening node scripts/hardening-test.mjs
 run_suite money node scripts/money-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite run_suite payments node scripts/payments-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite FOUNDING_AUTO_SLOTS=1 run_suite business node scripts/business-test.mjs
+PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite BACKUP_ENCRYPTION_KEY=test-backup-key-for-recovery-suite run_suite recovery node scripts/recovery-test.mjs
+run_suite licence node scripts/licence-test.mjs
 run_suite smart node scripts/smart-test.mjs
 run_suite realtime node scripts/realtime-test.mjs
 
@@ -73,6 +75,18 @@ if npx tsx scripts/azampay-signature-test.ts > "$WORK/azsig.log" 2>&1; then
   echo "ok    azampay-signature: $(tail -1 "$WORK/azsig.log")"
 else
   echo "FAIL  azampay-signature"; tail -25 "$WORK/azsig.log"; FAILED=1
+fi
+
+if npx tsx scripts/migrations-test.ts > "$WORK/migrations.log" 2>&1; then
+  echo "ok    migrations: $(tail -1 "$WORK/migrations.log")"
+else
+  echo "FAIL  migrations"; tail -25 "$WORK/migrations.log"; FAILED=1
+fi
+
+if npx tsx scripts/db-tls-test.ts > "$WORK/dbtls.log" 2>&1; then
+  echo "ok    db-tls: $(tail -1 "$WORK/dbtls.log")"
+else
+  echo "FAIL  db-tls"; tail -25 "$WORK/dbtls.log"; FAILED=1
 fi
 
 # Supabase Storage mode starts its own server against a stand-in Storage API.

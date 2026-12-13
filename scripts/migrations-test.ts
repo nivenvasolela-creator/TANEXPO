@@ -1,0 +1,83 @@
+// Numbered migrations (server/migrations.ts): run once, in order, a failure rolls back and is not
+// recorded, and a database migrated by a newer release is refused. Run: npx tsx scripts/migrations-test.ts
+import { PGlite } from '@electric-sql/pglite';
+import { runMigrations, MIGRATIONS, type Migration } from '../server/migrations.js';
+import type { Db } from '../server/db.js';
+
+let passed = 0;
+const ok = (cond: unknown, name: string) => {
+  if (!cond) {
+    console.error('FAIL:', name);
+    process.exit(1);
+  }
+  passed++;
+};
+const wrap = (pg: PGlite): Db => ({
+  kind: 'pglite',
+  query: async (sql, params) => ({ rows: (await pg.query<any>(sql, params as any[])).rows }),
+  exec: async (sql) => {
+    await pg.exec(sql);
+  },
+  transaction: (fn) =>
+    pg.transaction((tx) =>
+      fn({
+        query: async (sql, params) => ({ rows: (await tx.query<any>(sql, params as any[])).rows }),
+        exec: async (sql) => {
+          await tx.exec(sql);
+        }
+      })
+    ),
+  close: () => pg.close()
+} as Db);
+
+const pg = new PGlite();
+const db = wrap(pg);
+const first = await runMigrations(db);
+ok(first.length === MIGRATIONS.length, `fresh database gets all ${MIGRATIONS.length} migrations`);
+ok((await runMigrations(db)).length === 0, 'second run applies nothing');
+const recorded = (await db.query<any>('SELECT version FROM schema_migrations ORDER BY version')).rows.map((r) => r.version);
+ok(JSON.stringify(recorded) === JSON.stringify(MIGRATIONS.map((m) => m.version)), 'every version recorded once');
+for (const t of ['audit_log', 'offline_payments', 'provider_licences']) {
+  ok((await db.query<any>(`SELECT to_regclass($1) AS t`, [t])).rows[0].t, `table ${t} exists`);
+}
+
+const broken: Migration[] = [
+  ...MIGRATIONS,
+  {
+    version: MIGRATIONS.length + 1,
+    name: 'half_done',
+    up: async (tx) => {
+      await tx.exec('CREATE TABLE should_not_survive (id INT)');
+      await tx.exec('SELECT * FROM table_that_does_not_exist');
+    }
+  }
+];
+let threw = false;
+try {
+  await runMigrations(db, broken);
+} catch {
+  threw = true;
+}
+ok(threw, 'a failing migration stops start-up');
+ok(!(await db.query<any>(`SELECT to_regclass('should_not_survive') AS t`)).rows[0].t, 'its half-made changes are rolled back');
+ok(!(await db.query<any>('SELECT 1 FROM schema_migrations WHERE version = $1', [MIGRATIONS.length + 1])).rows.length, 'and it is not recorded');
+
+await db.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [99, 'from_the_future', new Date().toISOString()]);
+threw = false;
+try {
+  await runMigrations(db);
+} catch (e: any) {
+  threw = /newer release/.test(e?.message);
+}
+ok(threw, 'a database migrated by a newer release is refused');
+
+threw = false;
+try {
+  await runMigrations(wrap(new PGlite()), [MIGRATIONS[1]]);
+} catch (e: any) {
+  threw = /out of order/.test(e?.message);
+}
+ok(threw, 'a gap in the numbering is refused');
+
+console.log(`${passed}/${passed} migration checks passed`);
+process.exit(0);

@@ -45,6 +45,10 @@ import { estimateTripTZS } from '../src/utils/pricing.js';
 import { commissionRateFor, getFreeCommissionRate, maybeEnrollFounding, planLimits } from './billing.js';
 import { twoFactorRouter, checkTotp, requireTotpIfEnabled } from './totp.js';
 import { businessRouter } from './business.js';
+import { offlinePaymentsRouter } from './offlinePayments.js';
+import { licencesRouter, licenceBlocksVerification } from './licences.js';
+import { backupKeyConfigured, createBackup, encryptBackup } from './backup.js';
+import { audit } from './migrations.js';
 import { errorsRouter } from './errors.js';
 import { smartRouter, cleanTouristPatch } from './smart.js';
 import { bookingPaid, createCancellationRefund } from './payments/service.js';
@@ -1118,11 +1122,21 @@ async function handleUpdateProvider(req: Request, res: Response) {
     }
 
     // Only admin can modify verified status or reputation metrics
+    // A verified operator who changes their licence number is checked again before showing Verified.
+    const licenceChanged =
+      isNonEmptyString(body.talaLicense, 80) &&
+      typeof existing.talaLicense === 'string' &&
+      existing.talaLicense !== 'TALA-PENDING-REVIEW' &&
+      body.talaLicense.trim().toUpperCase() !== existing.talaLicense.trim().toUpperCase();
     const nextVerified = authUser.role === 'admin' && body.verified !== undefined
       ? Boolean(body.verified)
+      : licenceChanged && authUser.role !== 'admin'
+      ? false
       : Boolean(existing.verified);
     const nextVerificationStatus = nextVerified
       ? 'tanexpo_verified'
+      : licenceChanged && existing.verified && authUser.role !== 'admin'
+      ? 'under_review'
       : row.verification_status || 'application_submitted';
 
     const nextPhone =
@@ -1163,6 +1177,9 @@ async function handleUpdateProvider(req: Request, res: Response) {
         : {}),
       id,
       verified: nextVerified,
+      ...(!nextVerified && Array.isArray(existing.badges)
+        ? { badges: existing.badges.filter((b: string) => b !== 'Verified Operator') }
+        : {}),
       rating: existing.rating,
       reviewsCount: existing.reviewsCount,
       tripsCompleted: existing.tripsCompleted
@@ -1179,6 +1196,15 @@ async function handleUpdateProvider(req: Request, res: Response) {
         id
       ]
     );
+    if (licenceChanged) {
+      // Keep the licence record (expiry, reminders) on the same number.
+      await db.query('UPDATE provider_licences SET licence_number = $1, updated_by = $2, updated_at = $3 WHERE provider_id = $4', [
+        body.talaLicense.trim(),
+        authUser.id,
+        new Date().toISOString(),
+        id
+      ]);
+    }
 
     res.json({ success: true, provider: updatedProvider });
   } catch (err: any) {
@@ -1372,6 +1398,14 @@ apiRouter.put(
       if (!provRes.rows.length) {
         res.status(404).json({ error: 'Provider not found' });
         return;
+      }
+
+      if (verified) {
+        const blocked = await licenceBlocksVerification(db, id);
+        if (blocked) {
+          res.status(409).json({ error: blocked });
+          return;
+        }
       }
 
       const row = provRes.rows[0];
@@ -2972,6 +3006,50 @@ apiRouter.get(
   }
 );
 
+// --- ADMIN-ONLY RECOVERY BACKUP (everything needed to bring the business back; encrypted) ---
+// Holds password hashes and two-step secrets, so it needs the admin's password again and is only
+// produced encrypted with BACKUP_ENCRYPTION_KEY. Restore: scripts/restore-backup.ts (docs/BACKUPS.md).
+apiRouter.post(
+  '/admin/backup/full',
+  requireAuth,
+  requireRole('admin'),
+  passwordCheckLimiter,
+  async (req: Request, res: Response) => {
+    try {
+      if (!backupKeyConfigured()) {
+        res.status(503).json({ error: 'Set BACKUP_ENCRYPTION_KEY on the server first (see docs/BACKUPS.md)' });
+        return;
+      }
+      const db = await getDb();
+      const u = await db.query<any>('SELECT password_hash FROM users WHERE id = $1', [req.authUser!.id]);
+      const pw = typeof req.body?.password === 'string' ? req.body.password : '';
+      const check = await verifyPassword(pw, u.rows[0]?.password_hash);
+      if (!check.valid) {
+        res.status(401).json({ error: 'Wrong password' });
+        return;
+      }
+      const payload = await createBackup(db);
+      const file = encryptBackup(payload);
+      await audit(db, {
+        actorUserId: req.authUser!.id,
+        actorRole: 'admin',
+        action: 'backup.downloaded',
+        entity: 'backup',
+        entityId: payload.exportedAt,
+        detail: { tables: Object.keys(payload.tables).length, bytes: file.length }
+      });
+      const stamp = payload.exportedAt.replace(/[:.]/g, '-');
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="tanexpo-recovery-${stamp}.txbk"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(file);
+    } catch (err: any) {
+      console.error('Recovery backup failed:', err?.message || 'unknown error');
+      res.status(500).json({ error: 'Recovery backup failed' });
+    }
+  }
+);
+
 // Admin: run the WhatsApp reminder/digest jobs now (support, demos, tests)
 apiRouter.post(
   '/admin/whatsapp/run-jobs',
@@ -2991,6 +3069,8 @@ apiRouter.use(mediaRouter);
 apiRouter.use('/whatsapp', whatsappRouter);
 apiRouter.use('/payments', paymentsRouter);
 apiRouter.use(businessRouter);
+apiRouter.use(offlinePaymentsRouter);
+apiRouter.use(licencesRouter);
 apiRouter.use(twoFactorRouter);
 apiRouter.use(errorsRouter);
 apiRouter.use(smartRouter);

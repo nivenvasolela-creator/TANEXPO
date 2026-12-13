@@ -3,7 +3,7 @@ export type Language = 'en' | 'sw';
 
 export type UserRole = 'guest' | 'tourist' | 'provider' | 'admin';
 export type TouristType = 'domestic' | 'international';
-export type VerificationStatus = 'application_submitted' | 'under_review' | 'tanexpo_verified' | 'incomplete';
+export type VerificationStatus = 'application_submitted' | 'under_review' | 'tanexpo_verified' | 'incomplete' | 'licence_expired';
 
 /** Which face of the sign-in sheet opens. 'auto' = sign in if this phone signed in before, else sign up. */
 export type OnboardingStep = 'welcome' | 'auto' | 'signup' | 'signup_provider' | 'signin';
