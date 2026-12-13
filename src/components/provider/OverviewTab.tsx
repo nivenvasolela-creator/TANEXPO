@@ -2,6 +2,7 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { ShieldCheck, Plus, Star } from 'lucide-react';
 import { NextActions } from './NextActions';
+import { OperatorChecklist } from '../onboarding/Checklists';
 
 /**
  * Operator home. One job first: what to do next. Then four numbers and top packages.
@@ -89,6 +90,9 @@ export const OverviewTab: React.FC = () => {
           <span>Add package</span>
         </button>
       </div>
+
+      {/* Setup checklist: ticks itself as the operator finishes each step */}
+      <OperatorChecklist />
 
       {/* What to do next: worked out from their own requests, trips and packages */}
       <NextActions repliedLeads={needsReplyLeads} />

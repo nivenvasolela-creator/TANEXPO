@@ -110,5 +110,28 @@ ok(r.status === 200 && Array.isArray(r.body.travelers) && r.body.travelers.lengt
 ok((await call('GET', '/providers/me/past-travelers', null, tour.token)).status === 403, 'travelers cannot list past travelers');
 ok((await call('POST', `/providers/me/past-travelers/${bookingId}/sent`, null, op.token)).status === 404, 'only completed trips can be marked as invited');
 
+
+// ---------------- Getting started ----------------
+// Short sign-up: a business with just a name, a phone number and a password.
+const quick = await call('POST', '/auth/register', { name: 'Quick Tours', phone: `+2557${String(ts).slice(-8)}`, password: 'Passw0rd#2026x', role: 'provider', acceptedLegalTerms: true });
+ok(quick.status === 201 && quick.body.user.providerProfile.businessName === 'Quick Tours', 'a business can sign up with name, phone and password only');
+r = await call('GET', '/providers/me/setup', null, quick.body.token);
+const item = (res, id) => res.body.items?.find((i) => i.id === id);
+ok(r.status === 200 && r.body.owner === true && item(r, 'account').done && !item(r, 'package').done && !item(r, 'business').done && r.body.percent < 30, `new operator starts the checklist near the beginning (${r.body.percent}%)`);
+await call('POST', '/listings', { title: 'Quick day trip', priceTZS: 200000, unit: 'per group', duration: '1 day', category: 'safari', description: 'x', inclusions: [], active: true }, quick.body.token);
+await call('PUT', '/auth/profile', { providerProfile: { about: 'Family guides from Karatu with fifteen years on the road.', location: 'Karatu', talaLicense: 'TALA/2026/0101' } }, quick.body.token);
+r = await call('GET', '/providers/me/setup', null, quick.body.token);
+ok(item(r, 'package').done && item(r, 'business').done && item(r, 'licence').done && !item(r, 'payout').done && !item(r, 'verified').done, 'checklist ticks itself as the operator adds a trip, about text and licence');
+ok(item(r, 'twoStep').optional === true && r.body.total === r.body.items.filter((i) => !i.optional).length, 'optional steps do not count against the percentage');
+ok((await call('GET', '/providers/me/setup', null, tour.token)).status === 403, 'travelers have no operator checklist');
+
+// Traveler profile: only known fields, checked; consent date cannot be set by the browser.
+const meBefore = (await call('GET', '/auth/me', null, tour.token)).body.user;
+r = await call('PUT', '/auth/profile', { touristProfile: { vibes: ['wild', 'thrills', 'BAD KEY'], dreamPlaces: ['serengeti'], travelMonths: [7, 13, 'x', 8], travelParty: 'family', welcomeSteps: ['vibe', 'hack'], welcomeDoneAt: new Date().toISOString(), welcomeSkippedAt: '2999-01-01T00:00:00Z', legalConsentAt: '2000-01-01', isAdmin: true, interests: ['safari', 'mountain'] } }, tour.token);
+const me = (await call('GET', '/auth/me', null, tour.token)).body.user.touristProfile;
+ok(r.status === 200 && me.vibes.join() === 'wild,thrills' && me.dreamPlaces[0] === 'serengeti' && me.travelMonths.join() === '7,8' && me.travelParty === 'family', 'welcome answers are saved, bad values dropped');
+ok(me.welcomeSteps.join() === 'vibe' && !!me.welcomeDoneAt && !me.welcomeSkippedAt && !('isAdmin' in me), 'unknown keys and future dates are refused');
+ok(me.legalConsentAt === meBefore.touristProfile?.legalConsentAt, 'the consent date cannot be rewritten from the browser');
+
 console.log(`${n - fails}/${n} smart checks passed`);
 process.exit(fails ? 1 : 0);

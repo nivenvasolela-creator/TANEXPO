@@ -722,3 +722,82 @@ smartRouter.get('/providers/me/next-actions', requireAuth, requireRole('provider
 
   res.json({ actions: actions.slice(0, 6), insights });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Getting started: traveler profile fields and the operator's setup checklist
+// ---------------------------------------------------------------------------------------------
+
+const KEY_RE = /^[a-z0-9-]{1,40}$/;
+const WELCOME_STEPS = ['vibe', 'places', 'party', 'home'];
+
+/** Only known traveler-profile fields, each checked. Unknown keys are dropped; consent dates are never client-set. */
+export function cleanTouristPatch(tp: any): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!tp || typeof tp !== 'object') return out;
+  if (tp.touristType === 'domestic' || tp.touristType === 'international') out.touristType = tp.touristType;
+  if (typeof tp.homeCountry === 'string' && tp.homeCountry.trim() && tp.homeCountry.length <= 80) out.homeCountry = tp.homeCountry.trim();
+  if (tp.preferredCurrency === 'TZS' || tp.preferredCurrency === 'USD') out.preferredCurrency = tp.preferredCurrency;
+  if (tp.preferredLanguage === 'en' || tp.preferredLanguage === 'sw') out.preferredLanguage = tp.preferredLanguage;
+  if (['solo', 'couple', 'family', 'group'].includes(tp.travelParty)) out.travelParty = tp.travelParty;
+  if (['budget', 'midrange', 'luxury'].includes(tp.budgetPreference)) out.budgetPreference = tp.budgetPreference;
+  const ids = (v: unknown, max: number) =>
+    Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && KEY_RE.test(x)))].slice(0, max) : undefined;
+  const interests = ids(tp.interests, 12);
+  if (interests) out.interests = interests;
+  const dreamPlaces = ids(tp.dreamPlaces, 12);
+  if (dreamPlaces) out.dreamPlaces = dreamPlaces;
+  const vibes = ids(tp.vibes, 10);
+  if (vibes) out.vibes = vibes;
+  if (Array.isArray(tp.travelMonths)) {
+    out.travelMonths = [...new Set(tp.travelMonths.map(Number).filter((m: number) => Number.isInteger(m) && m >= 1 && m <= 12))].slice(0, 12);
+  }
+  if (Array.isArray(tp.welcomeSteps)) out.welcomeSteps = WELCOME_STEPS.filter((s) => tp.welcomeSteps.includes(s));
+  const isoDate = (v: unknown) => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) && Date.parse(v) <= Date.now() + 864e5;
+  if (isoDate(tp.welcomeDoneAt)) out.welcomeDoneAt = tp.welcomeDoneAt;
+  if (isoDate(tp.welcomeSkippedAt)) out.welcomeSkippedAt = tp.welcomeSkippedAt;
+  return out;
+}
+
+export interface SetupItem {
+  id: 'account' | 'business' | 'package' | 'photos' | 'whatsapp' | 'licence' | 'payout' | 'verified' | 'twoStep';
+  done: boolean;
+  optional?: boolean;
+}
+
+const hasImage = (media: unknown) => Array.isArray(media) && media.some((m: any) => m?.kind === 'image');
+
+export async function providerSetup(db: DbQueryable, providerId: number): Promise<{ items: SetupItem[]; done: number; total: number; percent: number }> {
+  const [prov, listings, payout] = await Promise.all([
+    db.query<any>(
+      `SELECT p.data, p.verified, p.whatsapp_verified_at, u.provider_profile, u.totp_enabled
+         FROM providers p LEFT JOIN users u ON u.id = p.owner_user_id WHERE p.id = $1`,
+      [providerId]
+    ),
+    db.query<any>('SELECT data FROM listings WHERE provider_id = $1', [providerId]),
+    db.query<any>('SELECT provider_id FROM provider_payout_settings WHERE provider_id = $1', [providerId])
+  ]);
+  const row = prov.rows[0] || {};
+  const pp = row.provider_profile || {};
+  const live = listings.rows.filter((l: any) => l.data?.active !== false && Number(l.data?.priceTZS) > 0);
+  const items: SetupItem[] = [
+    { id: 'account', done: true },
+    { id: 'business', done: typeof pp.about === 'string' && pp.about.trim().length >= 20 && !!String(pp.location || '').trim() },
+    { id: 'package', done: live.length > 0 },
+    { id: 'photos', done: hasImage(row.data?.media) || listings.rows.some((l: any) => hasImage(l.data?.media)) },
+    { id: 'whatsapp', done: !!row.whatsapp_verified_at },
+    { id: 'licence', done: typeof pp.talaLicense === 'string' && pp.talaLicense.trim().length >= 3 },
+    { id: 'payout', done: payout.rows.length > 0 },
+    { id: 'verified', done: row.verified === true },
+    { id: 'twoStep', done: row.totp_enabled === true, optional: true }
+  ];
+  const counted = items.filter((i) => !i.optional);
+  const done = counted.filter((i) => i.done).length;
+  return { items, done, total: counted.length, percent: Math.round((done / counted.length) * 100) };
+}
+
+smartRouter.get('/providers/me/setup', requireAuth, requireRole('provider'), async (req: Request, res: Response) => {
+  const pid = requireMember(req, res);
+  if (!pid) return;
+  // Staff logins help with requests; the setup list (payouts, licence, profile) is the owner's.
+  res.json({ ...(await providerSetup(await getDb(), pid)), owner: !(req.authUser as any)?.staffOf });
+});

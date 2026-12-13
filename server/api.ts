@@ -46,7 +46,7 @@ import { commissionRateFor, getFreeCommissionRate, maybeEnrollFounding, planLimi
 import { twoFactorRouter, checkTotp, requireTotpIfEnabled } from './totp.js';
 import { businessRouter } from './business.js';
 import { errorsRouter } from './errors.js';
-import { smartRouter } from './smart.js';
+import { smartRouter, cleanTouristPatch } from './smart.js';
 import { bookingPaid, createCancellationRefund } from './payments/service.js';
 import { daysUntilTrip, refundShare, refundSplit, type CancelledBy } from '../src/utils/billing.js';
 import { paymentsRouter } from './payments/routes.js';
@@ -562,7 +562,7 @@ apiRouter.put('/auth/profile', requireAuth, catalogWriteLimiter, async (req: Req
       }
       const mergedTourist = {
         ...(user.touristProfile || {}),
-        ...touristProfile
+        ...cleanTouristPatch(touristProfile)
       };
       await db.query('UPDATE users SET tourist_profile = $1 WHERE id = $2', [
         JSON.stringify(mergedTourist),
@@ -872,7 +872,7 @@ apiRouter.put('/users/:id', requireAuth, catalogWriteLimiter, async (req: Reques
         res.status(400).json({ error: 'Invalid touristProfile' });
         return;
       }
-      nextTouristProfile = { ...(existingRow.tourist_profile || {}), ...touristProfile };
+      nextTouristProfile = { ...(existingRow.tourist_profile || {}), ...cleanTouristPatch(touristProfile) };
     }
 
     let nextProviderProfile = existingRow.provider_profile;

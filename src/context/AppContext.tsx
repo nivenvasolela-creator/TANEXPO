@@ -29,6 +29,7 @@ import {
 import { initialDestinations } from '../data/destinationsData';
 import { translations } from '../data/translations';
 import { track, trackMonth, rememberGroup, mergeTaste, getTaste, onTasteChange, isPersonalOff, SIGNAL } from '../personal/taste';
+import { rememberSignInName, forgetSignInName } from '../utils/signinMemory';
 
 export interface AuthActionResult {
   ok: boolean;
@@ -50,6 +51,10 @@ interface AppContextType {
   onboardingStep: OnboardingStep;
   guestPendingAction: GuestPendingAction | null;
   startOnboarding: (step?: OnboardingStep) => void;
+  /** The short "get to know you" steps shown after sign-up (or later from the checklist). */
+  welcomeFlow: { kind: 'traveler' | 'operator'; step?: string } | null;
+  openWelcome: (kind: 'traveler' | 'operator', step?: string) => void;
+  closeWelcome: () => void;
   closeOnboarding: () => void;
   setOnboardingStep: (step: OnboardingStep) => void;
   registerTourist: (data: {
@@ -72,8 +77,8 @@ interface AppContextType {
     primaryCategory: CategoryId;
     location: string;
     region: string;
-    phone: string;
-    email: string;
+    phone?: string;
+    email?: string;
     publicPhone?: string;
     publicEmail?: string;
     showContactAfterBooking?: boolean;
@@ -379,7 +384,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return !seen && !session && !token;
   });
 
-  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('intro_1');
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('welcome');
+  const [welcomeFlow, setWelcomeFlow] = useState<{ kind: 'traveler' | 'operator'; step?: string } | null>(null);
+  const openWelcome = useCallback((kind: 'traveler' | 'operator', step?: string) => setWelcomeFlow({ kind, step }), []);
+  const closeWelcome = useCallback(() => setWelcomeFlow(null), []);
   const [guestPendingAction, setGuestPendingAction] = useState<GuestPendingAction | null>(null);
 
   // UI state
@@ -511,7 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearPrivateState();
       setCurrentView('tourist');
       if (redirectToLogin) {
-        setOnboardingStep('tourist_auth');
+        setOnboardingStep('signin');
         setIsOnboardingOpen(true);
       }
     },
@@ -739,7 +747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [tasteUserId, apiFetch]);
 
   // Session & Onboarding Methods
-  const startOnboarding = (step: OnboardingStep = 'role_select') => {
+  const startOnboarding = (step: OnboardingStep = 'auto') => {
     setOnboardingStep(step);
     setIsOnboardingOpen(true);
   };
@@ -809,6 +817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.token) {
         localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, result.token);
       }
+      rememberSignInName(data.email || data.phone);
       setCurrentUser(result.user);
       setCurrentView('tourist');
       setLanguage(data.language);
@@ -819,6 +828,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (guestPendingAction) {
         handleResumePendingAction(guestPendingAction);
         setGuestPendingAction(null);
+      } else if (!payLinkToken) {
+        // Nothing waiting: say hello and ask a few playful questions (each one skippable).
+        setWelcomeFlow({ kind: 'traveler' });
       }
 
       return { ok: true, user: result.user };
@@ -834,8 +846,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     primaryCategory: CategoryId;
     location: string;
     region: string;
-    phone: string;
-    email: string;
+    phone?: string;
+    email?: string;
     publicPhone?: string;
     publicEmail?: string;
     showContactAfterBooking?: boolean;
@@ -870,8 +882,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: data.email,
-          phone: data.phone,
+          ...(data.email ? { email: data.email } : {}),
+          ...(data.phone ? { phone: data.phone } : {}),
           name: data.businessName,
           role: 'provider',
           providerProfile: providerProfilePayload,
@@ -888,6 +900,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.token) {
         localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, result.token);
       }
+      rememberSignInName(data.email || data.phone);
       const serverUser: User = result.user;
       const serverProviderId = serverUser.providerProfile?.providerId;
 
@@ -919,6 +932,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setProviderTab('overview');
       closeOnboarding();
       await syncAll();
+      setWelcomeFlow({ kind: 'operator' });
 
       return { ok: true, user: serverUser };
     } catch (err: any) {
@@ -945,6 +959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.token);
+      rememberSignInName(emailOrPhone);
       setCurrentUser(data.user);
 
       if (data.user.role === 'provider') {
@@ -997,6 +1012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok) {
         return { ok: false, error: result.error || 'Could not delete account' };
       }
+      forgetSignInName();
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
       setCurrentUser(null);
@@ -1058,7 +1074,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             phone: updatedProfile.phone,
             email: updatedProfile.email,
             about: updatedProfile.about,
-            talaLicense: updatedProfile.talaLicense || p.talaLicense
+            talaLicense: updatedProfile.talaLicense || p.talaLicense,
+            category: updatedProfile.primaryCategory || p.category
           };
           apiFetch(`/api/providers/${p.id}`, {
             method: 'PUT',
@@ -1077,7 +1094,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     }
     setGuestPendingAction(action);
-    startOnboarding('tourist_auth');
+    startOnboarding('signup');
     return false;
   };
 
@@ -1499,6 +1516,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         isOnboardingOpen,
         onboardingStep,
+        welcomeFlow,
+        openWelcome,
+        closeWelcome,
         guestPendingAction,
         startOnboarding,
         closeOnboarding,

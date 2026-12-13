@@ -9,6 +9,7 @@ import { useTaste } from '../../personal/taste';
 import { forYou, rankCategoryIds, rankPlaces, rankProviders } from '../../personal/rank';
 import { goodInMonth } from '../../utils/season';
 import { ForYouRow, WelcomeBack } from './ForYou';
+import { TravelerChecklist } from '../onboarding/Checklists';
 
 /**
  * Home: one search bar, then three calm rows: things to do, places, operators.
@@ -146,6 +147,7 @@ export const TouristHome: React.FC = () => {
       )}
 
       <WelcomeBack />
+      <TravelerChecklist />
 
       {picks.length >= 2 && <ForYouRow items={picks} />}
 
@@ -258,7 +260,7 @@ export const TouristHome: React.FC = () => {
           <div className="rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] bg-white dark:bg-[#152019] p-10 text-center space-y-3">
             <h3 className="font-serif text-lg font-bold text-[#284435] dark:text-[#EDF3EF]">No operators listed yet</h3>
             <p className="text-sm text-[#6B7A72] dark:text-[#8DA195]">Are you a licensed Tanzanian tour operator, mountain guide, or coastal host? Be the first to publish packages on TANEXPO.</p>
-            <button type="button" onClick={() => startOnboarding('provider_type')} className="h-11 px-5 bg-[#284435] text-white rounded-xl text-sm font-bold cursor-pointer">
+            <button type="button" onClick={() => startOnboarding('signup_provider')} className="h-11 px-5 bg-[#284435] text-white rounded-xl text-sm font-bold cursor-pointer">
               Join as an Operator
             </button>
           </div>

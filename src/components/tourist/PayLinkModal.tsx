@@ -173,7 +173,7 @@ export const PayLinkModal: React.FC = () => {
               <>
                 <button
                   type="button"
-                  onClick={() => startOnboarding('tourist_auth')}
+                  onClick={() => startOnboarding('signup')}
                   className="w-full h-12 rounded-2xl bg-[#284435] hover:bg-[#1E332A] text-white font-bold cursor-pointer"
                 >
                   Sign in to confirm
@@ -199,7 +199,7 @@ export const PayLinkModal: React.FC = () => {
               </button>
             ) : (
               !signedInTourist && (
-                <button type="button" onClick={() => startOnboarding('tourist_auth')} className="w-full h-12 rounded-2xl bg-[#284435] text-white font-bold cursor-pointer">
+                <button type="button" onClick={() => startOnboarding('signup')} className="w-full h-12 rounded-2xl bg-[#284435] text-white font-bold cursor-pointer">
                   Sign in to see it
                 </button>
               )
