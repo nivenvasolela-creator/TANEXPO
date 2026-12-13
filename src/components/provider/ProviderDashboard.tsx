@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
+import { lazyWithReload } from '../../utils/lazyWithReload';
 import { useApp } from '../../context/AppContext';
 import { 
   LayoutDashboard, 
@@ -41,40 +42,40 @@ const OPERATOR_TITLES: Record<string, string> = {
   profile: 'Profile & licences'
 };
 
-const OverviewTab = lazy(() =>
+const OverviewTab = lazyWithReload(() =>
   import('./OverviewTab').then((m) => ({ default: m.OverviewTab }))
 );
-const LeadsPipelineTab = lazy(() =>
+const LeadsPipelineTab = lazyWithReload(() =>
   import('./LeadsPipelineTab').then((m) => ({ default: m.LeadsPipelineTab }))
 );
-const WhatsAppTab = lazy(() =>
+const WhatsAppTab = lazyWithReload(() =>
   import('./WhatsAppTab').then((m) => ({ default: m.WhatsAppTab }))
 );
-const ListingsTab = lazy(() =>
+const ListingsTab = lazyWithReload(() =>
   import('./ListingsTab').then((m) => ({ default: m.ListingsTab }))
 );
-const BookingsTab = lazy(() =>
+const BookingsTab = lazyWithReload(() =>
   import('./BookingsTab').then((m) => ({ default: m.BookingsTab }))
 );
-const FinancialsTab = lazy(() =>
+const FinancialsTab = lazyWithReload(() =>
   import('./FinancialsTab').then((m) => ({ default: m.FinancialsTab }))
 );
-const ReviewsTab = lazy(() =>
+const ReviewsTab = lazyWithReload(() =>
   import('./ReviewsTab').then((m) => ({ default: m.ReviewsTab }))
 );
-const PlanTab = lazy(() =>
+const PlanTab = lazyWithReload(() =>
   import('./PlanTab').then((m) => ({ default: m.PlanTab }))
 );
-const PastTravelersTab = lazy(() =>
+const PastTravelersTab = lazyWithReload(() =>
   import('./PastTravelersTab').then((m) => ({ default: m.PastTravelersTab }))
 );
-const ProfileSettingsTab = lazy(() =>
+const ProfileSettingsTab = lazyWithReload(() =>
   import('./ProfileSettingsTab').then((m) => ({ default: m.ProfileSettingsTab }))
 );
-const QuoteBuilderModal = lazy(() =>
+const QuoteBuilderModal = lazyWithReload(() =>
   import('./QuoteBuilderModal').then((m) => ({ default: m.QuoteBuilderModal }))
 );
-const ListingEditorModal = lazy(() =>
+const ListingEditorModal = lazyWithReload(() =>
   import('./ListingEditorModal').then((m) => ({ default: m.ListingEditorModal }))
 );
 

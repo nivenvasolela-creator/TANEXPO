@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazyWithReload } from '../../utils/lazyWithReload';
 import { useApp } from '../../context/AppContext';
 import {
   Compass,
@@ -21,48 +22,48 @@ const TAB_ORDER = ['explore', 'places', 'map', 'requests', 'saved'] as const;
 import { TouristHome } from './TouristHome';
 import { ErrorBoundary } from '../ErrorBoundary';
 
-const MyRequestsView = lazy(() =>
+const MyRequestsView = lazyWithReload(() =>
   import('./MyRequestsView').then((m) => ({ default: m.MyRequestsView }))
 );
-const PlacesExplore = lazy(() =>
+const PlacesExplore = lazyWithReload(() =>
   import('./PlacesExplore').then((m) => ({ default: m.PlacesExplore }))
 );
-const TouristMapView = lazy(() =>
+const TouristMapView = lazyWithReload(() =>
   import('./TouristMapView').then((m) => ({ default: m.TouristMapView }))
 );
-const SavedProvidersView = lazy(() =>
+const SavedProvidersView = lazyWithReload(() =>
   import('./SavedProvidersView').then((m) => ({ default: m.SavedProvidersView }))
 );
-const ComplianceInfoView = lazy(() =>
+const ComplianceInfoView = lazyWithReload(() =>
   import('./ComplianceInfoView').then((m) => ({ default: m.ComplianceInfoView }))
 );
-const ProviderDetailModal = lazy(() =>
+const ProviderDetailModal = lazyWithReload(() =>
   import('./ProviderDetailModal').then((m) => ({ default: m.ProviderDetailModal }))
 );
-const BookingRequestModal = lazy(() =>
+const BookingRequestModal = lazyWithReload(() =>
   import('./BookingRequestModal').then((m) => ({ default: m.BookingRequestModal }))
 );
-const BookingVoucherModal = lazy(() =>
+const BookingVoucherModal = lazyWithReload(() =>
   import('./BookingVoucherModal').then((m) => ({ default: m.BookingVoucherModal }))
 );
-const PlaceDetailModal = lazy(() =>
+const PlaceDetailModal = lazyWithReload(() =>
   import('./PlaceDetailModal').then((m) => ({ default: m.PlaceDetailModal }))
 );
-const CompareModal = lazy(() =>
+const CompareModal = lazyWithReload(() =>
   import('./CompareModal').then((m) => ({ default: m.CompareModal }))
 );
-const MobileMoneyCheckout = lazy(() =>
+const MobileMoneyCheckout = lazyWithReload(() =>
   import('./MobileMoneyCheckout').then((m) => ({ default: m.MobileMoneyCheckout }))
 );
-const CheckoutModal = lazy(() =>
+const CheckoutModal = lazyWithReload(() =>
   import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal }))
 );
-const WriteReviewModal = lazy(() =>
+const WriteReviewModal = lazyWithReload(() =>
   import('./WriteReviewModal').then((m) => ({ default: m.WriteReviewModal }))
 );
 
 const loadSearchSheet = () => import('./SearchSheet');
-const SearchSheet = lazy(() => loadSearchSheet().then((m) => ({ default: m.SearchSheet })));
+const SearchSheet = lazyWithReload(() => loadSearchSheet().then((m) => ({ default: m.SearchSheet })));
 
 const TabFallback: React.FC = () => (
   <div className="rounded-3xl bg-white dark:bg-[#152019] border border-[#E8DFC9] dark:border-[#23352A] p-8 text-center text-xs text-[#6B7A72] dark:text-[#8DA195]">

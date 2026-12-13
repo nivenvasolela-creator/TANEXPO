@@ -1,14 +1,15 @@
-import React, { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useRef, useEffect, useCallback, Suspense } from 'react';
+import { lazyWithReload } from '../utils/lazyWithReload';
 import { PersonalPrefs } from './shared/PersonalPrefs';
 import { useApp } from '../context/AppContext';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { ChangePasswordModal } from './shared/ChangePasswordModal';
 import { PWAInstallButton } from './pwa/PWAControls';
 
-const AdminDeskModal = lazy(() =>
+const AdminDeskModal = lazyWithReload(() =>
   import('./admin/AdminDeskModal').then((m) => ({ default: m.AdminDeskModal }))
 );
-const AdminVerifyModal = lazy(() =>
+const AdminVerifyModal = lazyWithReload(() =>
   import('./admin/AdminVerifyModal').then((m) => ({ default: m.AdminVerifyModal }))
 );
 import { 

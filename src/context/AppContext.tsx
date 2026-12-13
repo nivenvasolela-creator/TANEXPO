@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { clearResume, rememberTab, resumedTab } from '../utils/lazyWithReload';
 import {
   Category,
   Provider,
@@ -435,10 +436,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return 'tourist';
   });
 
-  const [touristTab, setTouristTab] = useState<'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance'>('explore');
+  // After an automatic reload into a new version, come back to the tab that was open.
+  const [touristTab, setTouristTab] = useState<'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance'>(() =>
+    resumedTab('tourist', ['explore', 'places', 'map', 'requests', 'saved', 'compliance'] as const, 'explore')
+  );
   const [providerTab, setProviderTab] = useState<
     'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan'
-  >('overview');
+  >(() =>
+    resumedTab('provider', ['overview', 'leads', 'listings', 'bookings', 'financials', 'reviews', 'profile', 'whatsapp', 'plan'] as const, 'overview')
+  );
+  useEffect(() => clearResume(), []);
+  useEffect(() => rememberTab('tourist', touristTab), [touristTab]);
+  useEffect(() => rememberTab('provider', providerTab), [providerTab]);
   const [activeProviderId, setActiveProviderId] = useState<number>(() => {
     if (currentUser?.providerProfile?.providerId) {
       return currentUser.providerProfile.providerId;
