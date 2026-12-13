@@ -744,6 +744,10 @@ async function initSchemaAndSeed(database: Db) {
   }
 
   const seedDemo = isSeedDemoCatalogEnabled();
+  // The demo catalog is only ever added to a brand-new database (schema_migrations is created at the
+  // end of the first start). Once a database has been used, clearing every operator must not bring
+  // the invented demo operators back on the next restart, even with SEED_DEMO_CATALOG=true.
+  const freshDatabase = !(await database.query<any>("SELECT to_regclass('schema_migrations') AS t")).rows[0]?.t;
 
   // Seed demo users ONLY in non-production environments when demo seeding is enabled and passwords come from env
   if (process.env.NODE_ENV !== 'production' && seedDemo) {
@@ -855,9 +859,12 @@ async function initSchemaAndSeed(database: Db) {
   }
 
   // Seed public catalog and demo operational records ONLY when SEED_DEMO_CATALOG is enabled
-  if (seedDemo) {
-    const provCheck = await database.query<any>('SELECT COUNT(*) as count FROM providers');
-    if (Number(provCheck.rows[0]?.count || 0) === 0) {
+  const providersEmpty = Number((await database.query<any>('SELECT COUNT(*) as count FROM providers')).rows[0]?.count || 0) === 0;
+  if (seedDemo && providersEmpty && !freshDatabase) {
+    console.log('[DB] SEED_DEMO_CATALOG is on but this database is already in use, so the demo catalog was not added.');
+  }
+  if (seedDemo && freshDatabase) {
+    if (providersEmpty) {
       for (const p of initialProviders) {
         const ownerId = p.id === 1 && process.env.NODE_ENV !== 'production' ? 'usr-provider-demo-1' : null;
         await database.query(

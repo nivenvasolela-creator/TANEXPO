@@ -175,7 +175,7 @@ export const MyRequestsView: React.FC = () => {
                               Official Quote from {lead.providerName}
                             </h4>
                             <p className="text-[11px] text-[#6B7A72] dark:text-[#8DA195]">
-                              Valid until {lead.quote.validUntil} • Legal TZS Denominated (Bank of Tanzania)
+                              Valid until {lead.quote.validUntil} • Priced in TZS
                             </p>
                           </div>
                         </div>
@@ -337,7 +337,8 @@ export const MyRequestsView: React.FC = () => {
                           <span>View Voucher</span>
                         </button>
 
-                        {!confirmedBooking.hasReview && (
+                        {/* The server only accepts reviews of Completed trips; don't offer one before. */}
+                        {confirmedBooking.status === 'Completed' && !confirmedBooking.hasReview && (
                           <button
                             type="button"
                             onClick={() => setReviewingBooking(confirmedBooking)}

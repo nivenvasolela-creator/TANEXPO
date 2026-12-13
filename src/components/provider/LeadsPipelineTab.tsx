@@ -160,7 +160,7 @@ export const LeadsPipelineTab: React.FC = () => {
 
       {shown.length === 0 ? (
         <div className={`bg-white dark:bg-[#152019] rounded-3xl border border-[#E8DFC9] dark:border-[#23352A] p-8 text-center text-[13px] ${muted}`}>
-          {filterSearch ? 'No leads match your search.' : stage === 'open' ? 'No open leads. New requests also reach you on WhatsApp.' : 'Nothing here yet.'}
+          {filterSearch ? 'No leads match your search.' : stage === 'open' ? 'No open leads.' : 'Nothing here yet.'}
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">

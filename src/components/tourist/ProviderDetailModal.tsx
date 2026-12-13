@@ -19,6 +19,7 @@ import {
   Building2,
   MessageSquareQuote
 } from 'lucide-react';
+import { realLicenceNumber } from '../../utils/licence';
 
 export const ProviderDetailModal: React.FC = () => {
   const { 
@@ -76,11 +77,11 @@ export const ProviderDetailModal: React.FC = () => {
               {selectedProvider.verified ? (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 bg-white/10 px-3 py-1 rounded-full border border-white/20">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>TALA Verified License: {selectedProvider.talaLicense}</span>
+                  <span>Licence checked by TANEXPO{realLicenceNumber(selectedProvider) ? `: ${realLicenceNumber(selectedProvider)}` : ''}</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-200 bg-white/10 px-3 py-1 rounded-full border border-white/20">
-                  <span>TALA License: {selectedProvider.talaLicense} (Pending Review)</span>
+                  <span>{realLicenceNumber(selectedProvider) ? `Licence ${realLicenceNumber(selectedProvider)} · check pending` : 'Licence not checked yet'}</span>
                 </span>
               )}
               <span className="text-xs bg-[#E8B94A]/20 text-[#E8B94A] font-semibold px-2.5 py-1 rounded-full border border-[#E8B94A]/30">
@@ -111,10 +112,12 @@ export const ProviderDetailModal: React.FC = () => {
                   <span className="font-bold text-white">New</span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-[#E8B94A]" />
-                <span>{selectedProvider.tripsCompleted}+ trips completed</span>
-              </div>
+              {selectedProvider.tripsCompleted > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-[#E8B94A]" />
+                  <span>{selectedProvider.tripsCompleted} trips completed</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -204,6 +207,7 @@ export const ProviderDetailModal: React.FC = () => {
                       </p>
 
                       {/* Inclusions summary */}
+                      {pkg.inclusions.length > 0 && (
                       <div className="pt-2">
                         <span className="text-[10px] uppercase font-bold text-[#8A9790] block mb-1.5">
                           Package Inclusions:
@@ -217,13 +221,14 @@ export const ProviderDetailModal: React.FC = () => {
                           ))}
                         </div>
                       </div>
+                      )}
                     </div>
 
                     {/* Price & Request Quote Button */}
                     <div className="w-full md:w-auto md:min-w-[220px] bg-[#FAF7F2] dark:bg-[#101914] p-4 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] text-center md:text-right shrink-0 space-y-3">
                       <div>
                         <span className="text-[10px] uppercase font-semibold text-[#8A9790] block">
-                          Legal Official Rate
+                          Price
                         </span>
                         <div className="font-bold text-base text-[#284435] dark:text-[#EDF3EF]">
                           {formatPrice(pkg.priceTZS)}

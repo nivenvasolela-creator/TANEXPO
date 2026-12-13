@@ -80,7 +80,7 @@ export const NextActions: React.FC<{ repliedLeads: Lead[] }> = ({ repliedLeads }
         ) : list.length === 0 ? (
           <div className={`px-5 pb-5 flex items-center gap-2 text-[13px] ${muted}`}>
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>All caught up. New requests also reach you on WhatsApp.</span>
+            <span>All caught up.</span>
           </div>
         ) : (
           <ul className="divide-y divide-[#F0EBE0] dark:divide-[#23352A] border-t border-[#F0EBE0] dark:border-[#23352A]">

@@ -123,7 +123,7 @@ const ProgressCard: React.FC<{
           </ul>
           <div className="flex items-center justify-between gap-2 pt-1">
             <button type="button" onClick={() => setShowAll((v) => !v)} className="text-xs font-bold text-[#284435] dark:text-[#E2B354] min-h-[36px] cursor-pointer">
-              {showAll ? 'Show only what is left' : `See all ${items.length} steps`}
+              {showAll ? 'Show only what is left' : 'See all steps'}
             </button>
             <button type="button" onClick={hide} className="text-xs font-semibold text-[#8A968F] min-h-[36px] cursor-pointer">
               Hide this

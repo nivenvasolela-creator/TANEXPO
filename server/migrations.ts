@@ -98,6 +98,21 @@ export const MIGRATIONS: Migration[] = [
         CREATE INDEX IF NOT EXISTS provider_licences_expiry_idx ON provider_licences (expires_on);
       `);
     }
+  },
+  {
+    version: 5,
+    name: 'hide_closed_operators',
+    up: async (tx) => {
+      // Accounts closed before closing hid the operator automatically stayed on the public site
+      // as "Closed Operator" (five did on the live site in Dec 2026). Hide them; data is kept.
+      await tx.exec(`
+        UPDATE providers
+           SET data = jsonb_set(data, '{hidden}', 'true'::jsonb, true)
+         WHERE owner_user_id IS NULL
+           AND name = 'Closed Operator'
+           AND COALESCE(data->>'hidden', 'false') <> 'true';
+      `);
+    }
   }
 ];
 
