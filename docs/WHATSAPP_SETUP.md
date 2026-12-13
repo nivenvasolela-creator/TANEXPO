@@ -24,6 +24,7 @@ Not built, on purpose: connecting operators' own numbers (Embedded Signup), chat
 | `ENGLISH` | `KISWAHILI` | Language of alerts and replies |
 | `NEW <text>` | `OMBI <maandishi>` | Save typed text as a request |
 | `HELP` | `MSAADA` | List commands |
+| `LINK ABCD-2345` | `UNGANISHA ABCD-2345` | Link this number (code from the dashboard) |
 
 A forwarded message always becomes a request, whatever it says. Typed text becomes a request only if it is long enough to be a real inquiry (25+ characters, 5+ words) and does not start with a command word; otherwise the operator gets the help hint.
 
@@ -54,52 +55,95 @@ Checked every 5 minutes, in Africa/Dar_es_Salaam time. Nothing is sent during qu
 
 An admin can run the jobs on demand: `POST /api/admin/whatsapp/run-jobs` with `{"forceDigest": true}`.
 
-## Meta setup (allow several days)
+## Going live with a real number (no business verification, near-zero cost)
 
-Business verification and template approval are Meta's process and take days. Until then, use the dashboard preview (below).
+Meta business verification is NOT needed. An unverified Meta business can use the Cloud API with its own number and start conversations with up to 250 different people a day: far more than 10-20 operators. What you give up until you verify: the green "TANEXPO" name may show as just the number, and authentication (OTP) templates are not allowed. TANEXPO needs neither: operators link by sending a message (below).
 
-1. In Meta for Developers, create a Business app and add the WhatsApp product. Register the TANEXPO number.
-2. Copy the Phone Number ID and create a permanent System User access token. Copy the App Secret (App settings > Basic).
-3. Set on the server:
-   ```env
-   WHATSAPP_ENABLED=true
-   WHATSAPP_VERIFY_TOKEN=<random string you choose>
-   WHATSAPP_APP_SECRET=<Meta app secret>
-   WHATSAPP_PHONE_NUMBER_ID=<id>
-   WHATSAPP_ACCESS_TOKEN=<token>
-   APP_URL=https://<your-domain>
-   ```
-4. Webhook: callback `https://<your-domain>/api/whatsapp/webhook`, verify token as above, subscribe to the `messages` field.
-5. Submit the message templates below in WhatsApp Manager, each in English (`en`) and Swahili (`sw`), with exactly these names and variable counts.
+**What it costs.** The Cloud API itself is free, and so are the Meta business, developer app and webhook. Meta charges per message, by country and type (rates: Meta's WhatsApp pricing page):
+- **Replies inside the 24-hour window** (the operator wrote to TANEXPO in the last 24 hours) are sent as plain text. Meta has said these become chargeable from 1 Oct 2026 beyond a free monthly allowance. Check the pricing page for the current rule.
+- **Templates outside the window** (alerts, digests and reminders to an operator who has not written for a day) are paid utility messages. In Tanzania they cost a fraction of a US cent to about one cent each.
+- For 20 operators this is a few US dollars a month at most. Meta needs a card on file before it sends paid templates.
+- Every operator reply (any command) reopens the free window for 24 hours.
 
-In production the webhook rejects every request until `WHATSAPP_APP_SECRET` is set, and then only accepts requests with a valid `X-Hub-Signature-256`.
+The only other cost is a SIM card for the TANEXPO number.
 
-### Templates to submit
+### 1. Get a number (about 1,000 TZS)
+Buy a new SIM (Vodacom, Airtel, Yas or Halotel). The number must NOT already be on WhatsApp or WhatsApp Business: if it is, delete that WhatsApp account first (WhatsApp > Settings > Account > Delete my account). You need the SIM only once, to receive the verification SMS or call. After that, keep it safe and topped up so the number stays yours.
 
-Meta only allows free text within 24 hours of the operator's last message to us. Outside that window the server sends one of these templates; if a template is not approved the message fails and is logged, it is never sent as free text.
+### 2. Meta business and app (free, about 20 minutes)
+1. With your own Facebook account, open https://business.facebook.com and create a business portfolio called TANEXPO.
+2. Open https://developers.facebook.com > My Apps > Create app. Pick the use case "Connect with customers through WhatsApp" and attach it to the TANEXPO business portfolio.
+3. In the app: WhatsApp > API Setup. Meta gives you a free **test number** straight away. You can try everything now by adding your own phone as a recipient (up to 5).
+
+### 3. Add the TANEXPO number
+1. In WhatsApp > API Setup, choose "Add phone number".
+2. Fill in display name `TANEXPO` and category Travel and transportation, then verify the SIM by SMS or call.
+3. Copy the **Phone number ID** and the **WhatsApp Business Account ID** shown on API Setup.
+
+### 4. Permanent access token
+The 24-hour token on API Setup stops working. Make a permanent one instead:
+1. business.facebook.com > Settings > Users > System users > Add. Choose role Admin.
+2. Assign assets: the app and the WhatsApp account, both with full control.
+3. Generate token: pick the app, expiry **Never**, permissions `whatsapp_business_messaging` and `whatsapp_business_management`.
+4. Copy the token. Never paste it in chat.
+
+If the admin check later says "not registered" (error 133010), register the number once with a 6-digit PIN you choose:
+```bash
+curl -X POST "https://graph.facebook.com/v25.0/<PHONE_NUMBER_ID>/register" -H "Authorization: Bearer <TOKEN>" -H "Content-Type: application/json" -d '{"messaging_product":"whatsapp","pin":"<6 digits>"}'
+```
+
+### 5. Server settings (Northflank > service > Environment)
+```env
+WHATSAPP_ENABLED=true
+WHATSAPP_PHONE_NUMBER_ID=<from step 3>
+WHATSAPP_BUSINESS_ACCOUNT_ID=<from step 3>
+WHATSAPP_ACCESS_TOKEN=<from step 4>
+WHATSAPP_APP_SECRET=<app > App settings > Basic > App secret>
+WHATSAPP_VERIFY_TOKEN=<any long random text you make up>
+WHATSAPP_PUBLIC_NUMBER=+255XXXXXXXXX
+APP_URL=https://safarisync.site
+ALLOW_WHATSAPP_SIMULATOR=false
+```
+`WHATSAPP_GRAPH_VERSION` is optional (default `v25.0`; Meta switches old versions off about two years after release, for example v21.0 on 21 Jan 2027).
+
+### 6. Webhook
+1. In the app: WhatsApp > Configuration > Webhook > Edit.
+2. Callback URL: `https://safarisync.site/api/whatsapp/webhook`. Verify token: the same text as `WHATSAPP_VERIFY_TOKEN`. Then Verify and save.
+3. Under Webhook fields, subscribe to **messages**. It carries incoming messages and delivery reports.
+
+### 7. Switch the app to Live
+At the top of the app dashboard, change App mode from Development to **Live**. Meta asks for a privacy policy URL: use `https://safarisync.site/privacy`. In Development mode Meta does not send real people's messages to the webhook.
+
+### 8. Check and submit templates
+1. In TANEXPO: account menu > Money desk > **WhatsApp**. Every setting should be ticked and "The number at Meta" should show the number.
+2. Tap **Submit to Meta**: the 3 templates go in, in English and Swahili. Approval usually takes minutes, sometimes up to a day.
+3. Send `HELP` from your own phone to the TANEXPO number. The check should show "Webhook works" and you get the command list back.
+4. Add a payment method: business.facebook.com > WhatsApp accounts > TANEXPO > Payment settings (any Visa/Mastercard, including a virtual or debit card). Without it, paid templates fail with error 131042.
+
+Any send that fails is listed there and under Errors with what it means (for example 131030 "not on the allowed list" while you are still on the test number). Webhook posts are rejected in production until `WHATSAPP_APP_SECRET` is set, and then need a valid `X-Hub-Signature-256`.
+
+### Templates (submitted from the admin desk)
+
+Meta only allows free text within 24 hours of the operator's last message to us. Outside that window the server sends one of these templates. If a template is not approved, the message fails and is logged; it is never sent as free text. Each value appears once, in order, and no template starts or ends with a value (Meta rejects both).
 
 | Name | Category | Body (English) |
 | :--- | :--- | :--- |
-| `tanexpo_new_lead` | Utility | `New TANEXPO request #{{1}} from {{2}}: {{3}} guests, {{4}}, date {{5}}. Reply ACCEPT {{1}} to respond.` |
+| `tanexpo_new_lead` | Utility | `New TANEXPO request #{{1}} from {{2}}: {{3}} guests, {{4}}, date {{5}}. Reply ACCEPT {{6}} to respond.` |
 | `tanexpo_weekly_digest` | Utility | `Your TANEXPO week: {{1}} new requests, {{2}} waiting for your reply, {{3}} trips in the next 7 days. Reply LEADS to see them.` |
 | `tanexpo_reminder` | Utility | `TANEXPO reminder: {{1}}. Reply LEADS to see your open requests.` |
-| `tanexpo_otp` | Authentication | Meta's standard authentication template with a copy-code button; variable `{{1}}` is the code. |
 
-Swahili bodies:
-
-- `tanexpo_new_lead`: `Ombi jipya la TANEXPO #{{1}} kutoka kwa {{2}}: wageni {{3}}, {{4}}, tarehe {{5}}. Jibu KUBALI {{1}} kulishughulikia.`
-- `tanexpo_weekly_digest`: `Wiki yako TANEXPO: maombi mapya {{1}}, {{2}} yanasubiri jibu lako, safari {{3}} ndani ya siku 7. Jibu MAOMBI kuyaona.`
-- `tanexpo_reminder`: `Kumbusho la TANEXPO: {{1}}. Jibu MAOMBI kuona maombi yaliyo wazi.`
-
-The template sending code follows Meta's documented payload format but has not been run against Meta yet. Send one test of each template after approval. The Swahili wording here and in the bot replies was written by a non-native speaker and should be read by a native speaker before operators see it.
+The Swahili bodies are in `server/whatsappMeta.ts`. They were written by a non-native speaker, like the bot replies; a native speaker should read them before operators see them.
 
 ## Linking an operator's number
 
-1. Operator opens the **WhatsApp** tab in the dashboard, enters their number and taps **Send code**.
-2. A 6-digit code (15 minutes, stored hashed, 5 wrong tries allowed) is sent to that number on WhatsApp.
-3. They type the code in the dashboard, or reply `VERIFY 123456` from WhatsApp.
+**Live WhatsApp (the normal way):**
+1. The operator opens the **WhatsApp** tab and taps **Connect WhatsApp**.
+2. The tab shows a one-time code (`LINK ABCD-2345`, valid 30 minutes) and an "Open WhatsApp and send" button. The button opens WhatsApp with the message already typed to the TANEXPO number.
+3. They send it from the phone they use for business. The number that sends the code is the number that gets linked, and the tab updates by itself.
 
-A number can be linked to one operator only.
+The message proves the operator owns the number, opens the free 24-hour window, and needs no paid code message. Each code works once. A number can be linked to one business only. Staff accounts cannot link.
+
+**Preview mode** keeps the older flow: enter a number, get a 6-digit code in the preview chat, and type it in.
 
 ## Preview mode (before Meta approval, and for demos)
 
@@ -113,4 +157,8 @@ Logs and `notification_log` hold masked numbers only. `whatsapp_messages` stores
 
 ## Tests
 
-`npm test` runs the WhatsApp suite (23 checks): signed webhook handling, linking, commands in both languages, forwarding, duplicates, cross-operator isolation, scheduler once-only delivery, digest, and log privacy.
+`npm test` runs two WhatsApp suites:
+- `whatsapp` (24 checks): signed webhooks, linking, commands in both languages, forwarding, duplicates, isolation between operators, scheduled messages sent exactly once, the digest, and privacy of logs.
+- `whatsapp-live` (14 checks): starts a server with `WHATSAPP_ENABLED=true` against a stand-in for Meta's Graph API. It covers linking by message, the exact payloads sent to Meta, delivery reports, Meta error codes in plain words, voice notes, the admin check and template submission.
+
+Nothing has been sent through Meta itself yet. The first real check is step 8 above.

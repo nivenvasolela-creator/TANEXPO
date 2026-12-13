@@ -3,6 +3,7 @@ import { Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useModalAccessibility } from '../../hooks/useModalAccessibility';
 import { TwoFactorCard } from '../shared/TwoFactorCard';
+import { WhatsAppCheck } from './WhatsAppCheck';
 
 /**
  * Admin money desk: payouts and refunds to send by hand (until the payment company's payout API
@@ -21,12 +22,13 @@ interface Desk {
   errors: { id: number; source: string; message: string; url: string | null; created_at: string }[];
 }
 
-type Section = 'money' | 'operators' | 'shoots' | 'partners' | 'errors' | 'security';
+type Section = 'money' | 'operators' | 'shoots' | 'partners' | 'whatsapp' | 'errors' | 'security';
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'money', label: 'Payouts & refunds' },
   { id: 'operators', label: 'Commission deals' },
   { id: 'shoots', label: 'Shoots' },
   { id: 'partners', label: 'Partner offers' },
+  { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'errors', label: 'Errors' },
   { id: 'security', label: 'Security' }
 ];
@@ -354,6 +356,7 @@ export const AdminDeskModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           )}
 
           {section === 'security' && <TwoFactorCard />}
+          {section === 'whatsapp' && <WhatsAppCheck />}
 
           {desk && section === 'errors' && (
             <>

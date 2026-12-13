@@ -12,6 +12,8 @@ import {
 } from './config.js';
 import { maskPhone, normalizePhone } from './phone.js';
 import { applyQuote, draftQuote, ensurePayToken, payShareText, payUrl } from './smart.js';
+import { recordError } from './errors.js';
+import { explainMetaError, graphUrl, submitMissingTemplates, waCredentials, whatsappHealth } from './whatsappMeta.js';
 
 /*
  * TANEXPO WhatsApp layer. ONE TANEXPO business number on Meta's Cloud API.
@@ -199,11 +201,10 @@ export async function sendWhatsAppText(params: {
   let sentAs: 'text' | 'template' = 'text';
 
   if (liveMode) {
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
-    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || '';
-    const graphVersion = process.env.WHATSAPP_GRAPH_VERSION?.trim() || 'v21.0';
+    const { phoneNumberId, accessToken } = waCredentials();
     if (!phoneNumberId || !accessToken) {
       status = 'failed_missing_credentials';
+      void recordError('server', 'WhatsApp is switched on but WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN is missing');
     } else if (!within24h && !params.template) {
       status = 'skipped_outside_24h_window';
     } else {
@@ -244,8 +245,9 @@ export async function sendWhatsAppText(params: {
       }
       try {
         const response = await fetch(
-          `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(phoneNumberId)}/messages`,
+          graphUrl(`${encodeURIComponent(phoneNumberId)}/messages`),
           {
+            signal: AbortSignal.timeout(15000),
             method: 'POST',
             headers: {
               Authorization: `Bearer ${accessToken}`,
@@ -259,10 +261,19 @@ export async function sendWhatsAppText(params: {
           externalWamid = data?.messages?.[0]?.id || null;
           status = 'sent';
         } else {
-          status = `failed_http_${response.status}`;
+          const code = data?.error?.code;
+          status = code ? `failed_meta_${code}` : `failed_http_${response.status}`;
+          void recordError(
+            'server',
+            `WhatsApp message not sent: ${explainMetaError(code, data?.error?.message)}`,
+            `Meta code ${code ?? '-'}${data?.error?.error_subcode ? `/${data.error.error_subcode}` : ''}; sent as ${sentAs}${
+              params.template && sentAs === 'template' ? ` (${params.template.name}/${params.template.lang})` : ''
+            }; to ${masked}`
+          );
         }
-      } catch {
+      } catch (err: any) {
         status = 'failed_network';
+        void recordError('server', 'WhatsApp message not sent: could not reach Meta', String(err?.name || err));
       }
     }
   }
@@ -423,7 +434,8 @@ export async function notifyOperatorNewLead(providerId: number, lead: any): Prom
           String(lead.touristName),
           String(lead.groupSize),
           String(lead.listingTitle),
-          String(lead.date)
+          String(lead.date),
+          String(lead.id)
         ]
       })
     });
@@ -735,7 +747,8 @@ async function parseInquiry(rawText: string): Promise<ParsedInquiry> {
 const COMMAND_WORDS = new Set([
   'HELP', 'MSAADA', 'LEADS', 'MAOMBI', 'ACCEPT', 'KUBALI', 'QUOTE', 'BEI', 'REPLY', 'JIBU',
   'LOST', 'FUTA', 'PAUSE', 'SIMAMISHA', 'RESUME', 'ENDELEA', 'DIGEST', 'MUHTASARI',
-  'ENGLISH', 'KISWAHILI', 'SWAHILI', 'VERIFY', 'THIBITISHA', 'STOP', 'START', 'SEND', 'TUMA'
+  'ENGLISH', 'KISWAHILI', 'SWAHILI', 'VERIFY', 'THIBITISHA', 'STOP', 'START', 'SEND', 'TUMA',
+  'LINK', 'UNGANISHA'
 ]);
 
 /** Does this free text from an operator look like a customer inquiry rather than a mistyped command? */
@@ -1307,6 +1320,7 @@ async function linkProviderNumber(otpRow: any): Promise<string> {
     [otpRow.wa_phone, nowIso, otpRow.provider_id]
   );
   await db.query('DELETE FROM whatsapp_pending_otps WHERE provider_id = $1', [otpRow.provider_id]);
+  await db.query('DELETE FROM whatsapp_link_codes WHERE provider_id = $1', [otpRow.provider_id]);
   otpAttempts.delete(Number(otpRow.provider_id));
 
   const userRes = await db.query<any>('SELECT provider_profile FROM users WHERE id = $1', [otpRow.user_id]);
@@ -1379,6 +1393,79 @@ async function tryHandleOtpVerification(senderPhone: string, text: string): Prom
 
   await linkProviderNumber(otpRow);
   return respond(WELCOME_TEXT, Number(otpRow.provider_id));
+}
+
+// --- LINKING BY MESSAGE (no paid code message, works without Meta business verification) ---
+//
+// The dashboard shows a one-time code; the operator sends "LINK ABCD-2345" to the TANEXPO number
+// from their own WhatsApp (a wa.me link fills it in). The message itself proves they own the
+// number, it opens Meta's free 24-hour reply window, and no authentication template is needed
+// (unverified businesses cannot send those).
+
+const LINK_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const LINK_TTL_MS = 30 * 60 * 1000;
+
+function newLinkCode(): string {
+  let out = '';
+  for (let i = 0; i < 8; i++) out += LINK_ALPHABET[crypto.randomInt(LINK_ALPHABET.length)];
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+function hashLinkCode(code: string): string {
+  return crypto.createHash('sha256').update(`link:${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}`).digest('hex');
+}
+
+/** TANEXPO's own WhatsApp number as operators should see it, from WHATSAPP_PUBLIC_NUMBER. */
+export function businessNumber(): string | null {
+  return normalizePhone(process.env.WHATSAPP_PUBLIC_NUMBER || '') || null;
+}
+
+async function tryHandleLinkCode(senderPhone: string, text: string): Promise<InboundProcessResult | null> {
+  if (text.length > 300) return null;
+  const match = text.match(/(?:^|[\s:])(?:LINK|UNGANISHA)\s+([A-Za-z0-9]{4})-?([A-Za-z0-9]{4})(?![A-Za-z0-9])/i);
+  if (!match) return null;
+
+  const db = await getDb();
+  const respond = async (body: string, providerId?: number): Promise<InboundProcessResult> => {
+    const sent = await sendWhatsAppText({ to: senderPhone, body, role: providerId ? 'provider' : 'system', providerId });
+    return {
+      handled: true,
+      mode: 'otp_link',
+      ...(providerId ? { providerId } : {}),
+      replies: [{ toMasked: maskPhone(senderPhone), body, mode: sent.mode }]
+    };
+  };
+
+  const rowRes = await db.query<any>(
+    'SELECT provider_id, user_id, expires_at FROM whatsapp_link_codes WHERE code_hash = $1',
+    [hashLinkCode(match[1] + match[2])]
+  );
+  const row = rowRes.rows[0];
+  if (!row || Date.parse(row.expires_at) <= Date.now()) {
+    if (row) await db.query('DELETE FROM whatsapp_link_codes WHERE provider_id = $1', [row.provider_id]);
+    return respond(
+      'That code is not valid or has expired. In TANEXPO open WhatsApp and tap "Connect WhatsApp" again.\n' +
+        'Nambari hiyo si sahihi au imeisha muda. Fungua TANEXPO > WhatsApp ubonyeze "Connect WhatsApp" tena.'
+    );
+  }
+  const providerId = Number(row.provider_id);
+  const other = await db.query<any>(
+    'SELECT id FROM providers WHERE whatsapp_number = $1 AND whatsapp_verified_at IS NOT NULL AND id <> $2 LIMIT 1',
+    [senderPhone, providerId]
+  );
+  if (other.rows.length) {
+    return respond(
+      'This WhatsApp number is already connected to another TANEXPO business. Unlink it there first.\n' +
+        'Namba hii tayari imeunganishwa na biashara nyingine kwenye TANEXPO.'
+    );
+  }
+  await linkProviderNumber({ wa_phone: senderPhone, provider_id: providerId, user_id: row.user_id });
+  await db.query(
+    `UPDATE whatsapp_messages SET role = 'provider', provider_id = $1
+     WHERE wa_phone = $2 AND direction = 'inbound' AND provider_id IS NULL`,
+    [providerId, senderPhone]
+  );
+  return respond(WELCOME_TEXT, providerId);
 }
 
 // --- UNKNOWN SENDERS ---
@@ -1454,6 +1541,8 @@ export async function processInboundMessage(params: {
   // 1. VERIFY <code> from a number that is being linked
   const otpHandled = await tryHandleOtpVerification(normFrom, trimmedBody);
   if (otpHandled) return otpHandled;
+  const linkHandled = await tryHandleLinkCode(normFrom, trimmedBody);
+  if (linkHandled) return linkHandled;
 
   // 2. A linked operator: commands, or a forwarded customer message
   const provRes = await db.query<any>(
@@ -1473,6 +1562,71 @@ export async function processInboundMessage(params: {
 
   // 3. Anyone else gets the fixed signpost reply
   return handleUnknownSender(normFrom);
+}
+
+/** Voice notes, photos without a caption, stickers...: a linked operator gets one short hint. */
+async function processNonTextMessage(from: string, type: string, wamid?: string): Promise<void> {
+  const normFrom = normalizePhone(from);
+  if (!normFrom || !checkSenderRateLimit(normFrom)) return;
+  const db = await getDb();
+  const nowIso = new Date().toISOString();
+  const inserted = await db.query<any>(
+    `INSERT INTO whatsapp_messages
+       (id, wamid, direction, wa_phone, phone_masked, role, provider_id, lead_id, body, parsed_intent, status, last_inbound_at, created_at)
+     VALUES ($1, $2, 'inbound', $3, $4, NULL, NULL, NULL, $5, NULL, 'received', $6, $6)
+     ON CONFLICT (wamid) DO NOTHING
+     RETURNING id`,
+    [`wa_in_${crypto.randomUUID()}`, wamid || `wa_in_${crypto.randomUUID()}`, normFrom, maskPhone(normFrom), `[${type.slice(0, 20)}]`, nowIso]
+  );
+  if (!inserted.rows.length) return;
+  const prov = await db.query<any>(
+    'SELECT id, data FROM providers WHERE whatsapp_number = $1 AND whatsapp_verified_at IS NOT NULL LIMIT 1',
+    [normFrom]
+  );
+  if (!prov.rows.length) {
+    await handleUnknownSender(normFrom);
+    return;
+  }
+  const lang = providerLang(prov.rows[0]);
+  await sendWhatsAppText({
+    to: normFrom,
+    role: 'provider',
+    providerId: Number(prov.rows[0].id),
+    body: L(
+      lang,
+      'I can only read text. Type a command (HELP for the list), or forward the customer\'s text message.',
+      'Ninasoma maandishi tu. Andika amri (MSAADA kwa orodha), au tuma ujumbe wa maandishi wa mteja.'
+    )
+  });
+}
+
+const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
+
+/** Meta reports sent / delivered / read / failed for every message we send. */
+async function recordDeliveryStatus(st: any): Promise<void> {
+  const wamid = typeof st?.id === 'string' ? st.id : '';
+  const next = typeof st?.status === 'string' ? st.status : '';
+  if (!wamid || !next) return;
+  const db = await getDb();
+  const row = (await db.query<any>(
+    "SELECT id, status, phone_masked FROM whatsapp_messages WHERE wamid = $1 AND direction = 'outbound'",
+    [wamid]
+  )).rows[0];
+  if (!row) return;
+  if (next === 'failed') {
+    const err = Array.isArray(st.errors) ? st.errors[0] : null;
+    const code = err?.code;
+    await db.query('UPDATE whatsapp_messages SET status = $1 WHERE id = $2', [`failed_meta_${code ?? 'unknown'}`, row.id]);
+    void recordError(
+      'server',
+      `WhatsApp message not delivered: ${explainMetaError(code, err?.title || err?.message)}`,
+      `Meta code ${code ?? '-'}; to ${row.phone_masked}`
+    );
+    return;
+  }
+  if (!STATUS_RANK[next] || String(row.status).startsWith('failed')) return;
+  if ((STATUS_RANK[row.status] || 0) >= STATUS_RANK[next]) return;
+  await db.query('UPDATE whatsapp_messages SET status = $1 WHERE id = $2', [next, row.id]);
 }
 
 // --- ROUTES ---
@@ -1514,14 +1668,32 @@ whatsappRouter.post('/webhook', (req: Request, res: Response) => {
         for (const change of changes) {
           const messages = Array.isArray(change?.value?.messages) ? change.value.messages : [];
           for (const msg of messages) {
-            if (msg?.type === 'text' && msg?.text?.body && msg?.from) {
+            if (!msg?.from) continue;
+            const text =
+              msg?.text?.body ||
+              msg?.button?.text ||
+              msg?.interactive?.button_reply?.title ||
+              msg?.interactive?.list_reply?.title ||
+              msg?.image?.caption ||
+              msg?.video?.caption ||
+              msg?.document?.caption ||
+              '';
+            const from = `+${String(msg.from).replace(/^\+/, '')}`;
+            const wamid = typeof msg.id === 'string' ? msg.id : undefined;
+            if (text) {
               await processInboundMessage({
-                from: `+${String(msg.from).replace(/^\+/, '')}`,
-                body: String(msg.text.body),
-                wamid: typeof msg.id === 'string' ? msg.id : undefined,
+                from,
+                body: String(text),
+                wamid,
                 forwarded: Boolean(msg?.context?.forwarded || msg?.context?.frequently_forwarded)
               });
+            } else if (msg?.type && msg.type !== 'reaction' && msg.type !== 'unsupported') {
+              await processNonTextMessage(from, String(msg.type), wamid);
             }
+          }
+          const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+          for (const st of statuses) {
+            await recordDeliveryStatus(st);
           }
         }
       }
@@ -1694,7 +1866,9 @@ whatsappRouter.get(
         paused: Boolean(p.whatsapp_paused),
         language: providerLang(p),
         verifiedAt: p.whatsapp_verified_at || null,
-        pendingOtp: pending ? { maskedPhone: maskPhone(pending.wa_phone), expiresAt: pending.expires_at } : null
+        pendingOtp: pending ? { maskedPhone: maskPhone(pending.wa_phone), expiresAt: pending.expires_at } : null,
+        businessNumber: businessNumber(),
+        linkByMessage: isWhatsAppEnabled() && Boolean(businessNumber())
       });
     } catch {
       res.status(500).json({ error: 'Failed to load WhatsApp status' });
@@ -1790,6 +1964,92 @@ whatsappRouter.post(
     }
   }
 );
+
+// Live WhatsApp: start linking by message. The operator sends "LINK <code>" from their phone.
+whatsappRouter.post(
+  '/link/start',
+  requireAuth,
+  requireRole('provider'),
+  async (req: Request, res: Response) => {
+    try {
+      const authUser = req.authUser!;
+      const providerId = Number(authUser.providerProfile?.providerId);
+      if (authUser.staffOf || !Number.isInteger(providerId) || providerId <= 0) {
+        res.status(403).json({ error: 'Only the business owner can connect WhatsApp' });
+        return;
+      }
+      const number = businessNumber();
+      if (!isWhatsAppEnabled() || !number) {
+        res.status(503).json({ error: 'WhatsApp is not switched on for this server yet' });
+        return;
+      }
+      const db = await getDb();
+      await db.query('DELETE FROM whatsapp_link_codes WHERE expires_at < $1', [new Date().toISOString()]);
+      const code = newLinkCode();
+      const expiresAt = new Date(Date.now() + LINK_TTL_MS).toISOString();
+      await db.query(
+        `INSERT INTO whatsapp_link_codes (provider_id, user_id, code_hash, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (provider_id) DO UPDATE
+           SET user_id = EXCLUDED.user_id, code_hash = EXCLUDED.code_hash,
+               expires_at = EXCLUDED.expires_at, created_at = EXCLUDED.created_at`,
+        [providerId, authUser.id, hashLinkCode(code), expiresAt, new Date().toISOString()]
+      );
+      const message = `LINK ${code}`;
+      res.json({
+        code,
+        message,
+        expiresAt,
+        businessNumber: number,
+        waLink: `https://wa.me/${number.replace(/^\+/, '')}?text=${encodeURIComponent(message)}`
+      });
+    } catch {
+      res.status(500).json({ error: 'Could not start WhatsApp linking' });
+    }
+  }
+);
+
+// Admin: is the real WhatsApp number set up correctly? (Meta settings, templates, recent sends)
+whatsappRouter.get('/admin/check', requireAuth, requireRole('admin'), async (_req: Request, res: Response) => {
+  try {
+    const health = await whatsappHealth();
+    const db = await getDb();
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const sends = await db.query<any>(
+      `SELECT status, COUNT(*)::int AS n FROM whatsapp_messages
+       WHERE direction = 'outbound' AND created_at > $1 GROUP BY status ORDER BY n DESC`,
+      [since]
+    );
+    const lastIn = await db.query<any>("SELECT MAX(created_at) AS at FROM whatsapp_messages WHERE direction = 'inbound'");
+    const linked = await db.query<any>(
+      'SELECT COUNT(*)::int AS n FROM providers WHERE whatsapp_number IS NOT NULL AND whatsapp_verified_at IS NOT NULL'
+    );
+    res.json({
+      ...health,
+      simulator: isWhatsAppSimulatorAllowed(),
+      lastInboundAt: lastIn.rows[0]?.at || null,
+      linkedOperators: Number(linked.rows[0]?.n || 0),
+      sendsLast7Days: sends.rows.map((r: any) => ({
+        status: r.status,
+        count: Number(r.n),
+        ...(String(r.status).startsWith('failed_meta_')
+          ? { meaning: explainMetaError(String(r.status).slice('failed_meta_'.length)) }
+          : {})
+      }))
+    });
+  } catch {
+    res.status(500).json({ error: 'Could not check WhatsApp' });
+  }
+});
+
+whatsappRouter.post('/admin/templates', requireAuth, requireRole('admin'), async (_req: Request, res: Response) => {
+  try {
+    const out = await submitMissingTemplates();
+    res.status(out.error ? 400 : 200).json(out);
+  } catch {
+    res.status(500).json({ error: 'Could not submit templates' });
+  }
+});
 
 whatsappRouter.post(
   '/link/verify',
@@ -1917,6 +2177,7 @@ whatsappRouter.post(
         [providerId]
       );
       await db.query('DELETE FROM whatsapp_pending_otps WHERE provider_id = $1', [providerId]);
+      await db.query('DELETE FROM whatsapp_link_codes WHERE provider_id = $1', [providerId]);
       res.json({ success: true, linked: false });
     } catch {
       res.status(500).json({ error: 'Failed to unlink WhatsApp number' });
