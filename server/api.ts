@@ -2796,18 +2796,22 @@ apiRouter.post('/saved', requireAuth, async (req: Request, res: Response) => {
       [authUser.id, providerId]
     );
 
+    // An explicit wish (saved: true/false) is safe to replay from the offline outbox; without it,
+    // the request toggles as before.
+    const wish = typeof req.body?.saved === 'boolean' ? req.body.saved : !existing.rows.length;
     let isSaved = false;
-    if (existing.rows.length > 0) {
-      await db.query('DELETE FROM saved_providers WHERE user_id = $1 AND provider_id = $2', [
-        authUser.id,
-        providerId
-      ]);
+    if (!wish) {
+      if (existing.rows.length) {
+        await db.query('DELETE FROM saved_providers WHERE user_id = $1 AND provider_id = $2', [authUser.id, providerId]);
+      }
       isSaved = false;
+    } else if (existing.rows.length) {
+      isSaved = true;
     } else {
-      await db.query('INSERT INTO saved_providers (user_id, provider_id) VALUES ($1, $2)', [
-        authUser.id,
-        providerId
-      ]);
+      await db.query(
+        'INSERT INTO saved_providers (user_id, provider_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [authUser.id, providerId]
+      );
       isSaved = true;
     }
 

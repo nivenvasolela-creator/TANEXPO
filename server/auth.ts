@@ -109,8 +109,13 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
   }
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) return null;
+  const user = await getAuthUserBySessionHash(hashSessionToken(token));
+  return user ? { ...user, token } : null;
+}
 
-  const tokenHash = hashSessionToken(token);
+/** The signed-in user behind a stored session (by its hash), or null if it ended or expired. */
+export async function getAuthUserBySessionHash(tokenHash: string): Promise<AuthUser | null> {
+  const token = '';
   const db = await getDb();
   const sessionRes = await db.query<any>(
     'SELECT user_id, expires_at FROM app_sessions WHERE token = $1',

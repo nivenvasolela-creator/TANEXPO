@@ -30,6 +30,38 @@ import { initialDestinations } from '../data/destinationsData';
 import { translations } from '../data/translations';
 import { track, trackMonth, rememberGroup, mergeTaste, getTaste, onTasteChange, isPersonalOff, SIGNAL } from '../personal/taste';
 import { rememberSignInName, forgetSignInName } from '../utils/signinMemory';
+import {
+  enqueue,
+  flushOutbox,
+  pendingFor,
+  failedFor,
+  reportFailed,
+  dismissFailed as dismissFailedItems,
+  onOutboxChange,
+  newIdempotencyKey,
+  isRetryable,
+  wakeOutbox,
+  clearOutbox,
+  FailedItem
+} from '../sync/outbox';
+import { loadPrivate, savePrivate, clearPrivate } from '../sync/privateCache';
+
+/** Connection and offline-outbox state, for the small status pill. */
+export interface SyncStatus {
+  online: boolean;
+  /** Live updates are connected (changes arrive within seconds). */
+  live: boolean;
+  /** Changes made on this phone that are waiting to be sent. */
+  pending: number;
+  failed: FailedItem[];
+  dismissFailed: () => void;
+  retryNow: () => void;
+}
+
+type WriteResult =
+  | { status: 'sent'; res: Response; data: any }
+  | { status: 'queued' }
+  | { status: 'refused'; error: string; httpStatus: number };
 
 export interface AuthActionResult {
   ok: boolean;
@@ -199,7 +231,8 @@ interface AppContextType {
     budgetTZS?: string;
     pickupLocation?: string;
     message?: string;
-  }) => Promise<Lead | null>;
+  }) => Promise<{ lead?: Lead; queued?: boolean; error?: string }>;
+  syncStatus: SyncStatus;
   updateLeadStatus: (leadId: number, status: LeadStatus) => Promise<{ ok: boolean; error?: string }>;
   sendQuote: (leadId: number, quote: Quote) => Promise<{ ok: boolean; error?: string }>;
   acceptQuote: (leadId: number) => Promise<Booking | null>;
@@ -515,6 +548,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
       clearCachedCatalog();
+      clearPrivate();
+      hydratedFor.current = null;
       setCurrentUser(null);
       clearPrivateState();
       setCurrentView('tourist');
@@ -525,6 +560,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [clearPrivateState]
   );
+
+  // ---------------- Offline copy, outbox and live updates ----------------
+  const realUserId = currentUser && currentUser.role !== 'guest' ? currentUser.id : null;
+  const realUserIdRef = useRef<string | null>(realUserId);
+  realUserIdRef.current = realUserId;
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  const [liveConnected, setLiveConnected] = useState(false);
+  const liveRef = useRef(false);
+  liveRef.current = liveConnected;
+  const [, setOutboxVersion] = useState(0);
+  useEffect(() => onOutboxChange(() => setOutboxVersion((v) => v + 1)), []);
+
+  // Open with the person's own requests and bookings from the phone, before (or without) the network.
+  const hydratedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!realUserId || hydratedFor.current === realUserId) return;
+    hydratedFor.current = realUserId;
+    const snap = loadPrivate(realUserId);
+    if (!snap) return;
+    setLeads((prev) => (prev.length ? prev : snap.leads));
+    setBookings((prev) => (prev.length ? prev : snap.bookings));
+    setTransactions((prev) => (prev.length ? prev : snap.transactions));
+    setSavedProviderIds((prev) => (prev.length ? prev : snap.savedProviderIds));
+  }, [realUserId]);
+
+  // Keep the phone copy up to date: a moment after changes settle, and at once when the app is
+  // closed or put in the background (so nothing typed just before is missing next time).
+  const latestPrivate = useRef<{ userId: string; leads: Lead[]; bookings: Booking[]; transactions: Transaction[]; savedProviderIds: number[] } | null>(null);
+  useEffect(() => {
+    if (!realUserId || hydratedFor.current !== realUserId) {
+      latestPrivate.current = null;
+      return;
+    }
+    latestPrivate.current = { userId: realUserId, leads, bookings, transactions, savedProviderIds };
+    const t = window.setTimeout(() => {
+      if (latestPrivate.current) savePrivate(latestPrivate.current);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [realUserId, leads, bookings, transactions, savedProviderIds]);
+  useEffect(() => {
+    const saveNow = () => {
+      if (latestPrivate.current) savePrivate(latestPrivate.current);
+    };
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') saveNow();
+    };
+    window.addEventListener('pagehide', saveNow);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', saveNow);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, []);
+
+  useEffect(() => {
+    const up = () => {
+      setIsOnline(true);
+      wakeOutbox();
+    };
+    const down = () => {
+      setIsOnline(false);
+      setLiveConnected(false);
+    };
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
 
   // Centralized fetch helper that attaches Bearer token and handles 401
   const apiFetch = useCallback(
@@ -618,9 +723,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         apiFetch('/api/saved', {}, { redirectOn401: false })
       ]);
 
+      // While this phone still has changes waiting to be sent, keep showing its own version of the
+      // requests and saved list; the server's copy is taken once the outbox is empty.
+      const holding = pendingFor(realUserIdRef.current).length > 0;
       if (leadsRes.ok) {
         const d = await leadsRes.json();
-        if (Array.isArray(d.leads)) setLeads(d.leads);
+        if (Array.isArray(d.leads) && !holding) setLeads(d.leads);
       }
       if (bookingsRes.ok) {
         const d = await bookingsRes.json();
@@ -632,7 +740,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (savedRes.ok) {
         const d = await savedRes.json();
-        if (Array.isArray(d.savedProviderIds)) setSavedProviderIds(d.savedProviderIds);
+        if (Array.isArray(d.savedProviderIds) && !holding) setSavedProviderIds(d.savedProviderIds);
       }
     } catch (err) {
       console.warn('Authenticated sync error:', err);
@@ -646,6 +754,187 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await syncAuthenticatedData();
     }
   }, [syncCatalog, syncAuthenticatedData]);
+
+  /**
+   * Every write that should survive a bad connection goes through here. It is sent straight away
+   * when possible; on no connection or a server hiccup it waits in the outbox (same
+   * Idempotency-Key on every try) and goes out, in order, when the connection is back.
+   */
+  const sendOrQueue = useCallback(
+    async (method: 'POST' | 'PUT' | 'DELETE', url: string, body: unknown, label: string): Promise<WriteResult> => {
+      const userId = realUserIdRef.current;
+      const key = newIdempotencyKey();
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const queueIt = (): WriteResult => {
+        if (!userId) return { status: 'refused', error: 'No connection. Nothing was changed.', httpStatus: 0 };
+        enqueue({ id: key, userId, method, url, body: payload, label });
+        return { status: 'queued' };
+      };
+      // Earlier changes are still waiting: this one goes behind them so the order is kept.
+      if (userId && (pendingFor(userId).length > 0 || (typeof navigator !== 'undefined' && navigator.onLine === false))) {
+        return queueIt();
+      }
+      let res: Response;
+      try {
+        res = await apiFetch(url, { method, body: payload, headers: { 'Idempotency-Key': key } }, { redirectOn401: false });
+      } catch {
+        return queueIt();
+      }
+      const data = await res.json().catch(() => null);
+      if (res.ok) return { status: 'sent', res, data };
+      if (isRetryable(res.status, data)) return queueIt();
+      return { status: 'refused', error: (data && typeof data.error === 'string' && data.error) || 'Could not save this change.', httpStatus: res.status };
+    },
+    [apiFetch]
+  );
+
+  const flushNow = useCallback(async () => {
+    const userId = realUserIdRef.current;
+    if (!userId || !pendingFor(userId).length) return;
+    const delivered = await flushOutbox(userId, (item) =>
+      apiFetch(item.url, { method: item.method, body: item.body, headers: { 'Idempotency-Key': item.id } }, { redirectOn401: false })
+    );
+    if (delivered > 0 && !pendingFor(userId).length) {
+      await syncAll();
+    }
+  }, [apiFetch, syncAll]);
+
+  // Send waiting changes when the connection comes back, when the outbox changes, and every few
+  // seconds while anything is waiting (each item has its own growing pause after a failure).
+  useEffect(() => {
+    if (!realUserId) return;
+    void flushNow();
+    const off = onOutboxChange(() => {
+      window.setTimeout(() => void flushNow(), 50);
+    });
+    const id = window.setInterval(() => {
+      if (pendingFor(realUserId).length) void flushNow();
+    }, 5000);
+    const onUp = () => void flushNow();
+    window.addEventListener('online', onUp);
+    return () => {
+      off();
+      window.clearInterval(id);
+      window.removeEventListener('online', onUp);
+    };
+  }, [realUserId, flushNow]);
+
+  // Live updates: the server says WHAT changed (requests, bookings, packages...) the moment it
+  // changes, and the app reloads just that through the normal API. Falls back to polling.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    let es: EventSource | null = null;
+    let stopped = false;
+    let retry = 0;
+    let everConnected = false;
+    let reconnectTimer: number | null = null;
+    let debounce: number | null = null;
+    let wantCatalog = false;
+    let wantPrivate = false;
+
+    const runSync = () => {
+      debounce = null;
+      if (wantCatalog) void syncCatalog();
+      if (wantPrivate) void syncAuthenticatedData();
+      wantCatalog = wantPrivate = false;
+    };
+    const close = () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+      setLiveConnected(false);
+    };
+    const schedule = () => {
+      if (stopped || reconnectTimer !== null) return;
+      const wait = Math.min(60_000, 1500 * 2 ** Math.min(retry++, 6));
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, wait);
+    };
+    const connect = async () => {
+      if (stopped || es) return;
+      if (navigator.onLine === false || document.visibilityState === 'hidden') return;
+      let query = '';
+      if (localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN)) {
+        try {
+          const r = await apiFetch('/api/events/ticket', { method: 'POST' }, { redirectOn401: false });
+          if (r.ok) {
+            const d = await r.json();
+            if (typeof d.ticket === 'string') query = `?ticket=${encodeURIComponent(d.ticket)}`;
+          } else if (r.status !== 401) {
+            schedule();
+            return;
+          }
+        } catch {
+          schedule();
+          return;
+        }
+      }
+      if (stopped || es) return;
+      const source = new EventSource(`/api/events${query}`);
+      es = source;
+      source.addEventListener('ready', () => {
+        retry = 0;
+        setLiveConnected(true);
+        // Anything missed while disconnected is fetched once.
+        if (everConnected) void syncAll();
+        everConnected = true;
+        void flushNow();
+      });
+      source.addEventListener('change', (e) => {
+        try {
+          const kinds: string[] = JSON.parse((e as MessageEvent).data).kinds || [];
+          if (kinds.some((k) => k === 'listings' || k === 'providers' || k === 'reviews')) wantCatalog = true;
+          if (kinds.some((k) => k === 'leads' || k === 'bookings' || k === 'transactions' || k === 'saved_providers')) wantPrivate = true;
+        } catch {
+          wantCatalog = wantPrivate = true;
+        }
+        if (debounce === null) debounce = window.setTimeout(runSync, 350);
+      });
+      source.addEventListener('signed-out', () => {
+        close();
+      });
+      source.onerror = () => {
+        setLiveConnected(false);
+        // The browser reconnects by itself unless the server refused (pass expired): then start over.
+        if (source.readyState === EventSource.CLOSED) {
+          if (es === source) es = null;
+          schedule();
+        }
+      };
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') {
+        // Phones in a pocket: no open connection draining the battery.
+        close();
+      } else if (!es) {
+        retry = 0;
+        void connect();
+      }
+    };
+    const onOnline = () => {
+      retry = 0;
+      if (!es) void connect();
+    };
+    const onOffline = () => close();
+
+    void connect();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      stopped = true;
+      close();
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (debounce !== null) window.clearTimeout(debounce);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [realUserId, apiFetch, syncAll, syncCatalog, syncAuthenticatedData, flushNow]);
 
   useEffect(() => {
     syncConfig();
@@ -677,8 +966,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Light on mobile data: refresh every 30 s only while the app is on screen, and straight away
     // when the person comes back to it (switching apps, unlocking the phone).
+    // With live updates on, this is only a safety net: every 2 minutes instead of every 30 s.
+    let tick = 0;
     const intervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      tick++;
+      if (liveRef.current && tick % 4 !== 0) return;
       syncAll();
     }, 30000);
 
@@ -995,6 +1288,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
     }
     clearCachedCatalog();
+    // The phone copy of private data goes; changes still waiting to be sent stay in the outbox
+    // and go out the next time this person signs in on this phone.
+    clearPrivate();
+    hydratedFor.current = null;
     setCurrentUser(null);
     localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
     clearPrivateState();
@@ -1013,6 +1310,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: result.error || 'Could not delete account' };
       }
       forgetSignInName();
+      if (currentUser) clearOutbox(currentUser.id);
+      clearPrivate();
+      hydratedFor.current = null;
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
       setCurrentUser(null);
@@ -1037,10 +1337,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setCurrentUser(updated);
 
-    apiFetch('/api/auth/profile', {
-      method: 'PUT',
-      body: JSON.stringify({ touristProfile: updated.touristProfile })
-    }).catch((e) => console.warn('Backend update profile error:', e));
+    void sendOrQueue('PUT', '/api/auth/profile', { touristProfile: updated.touristProfile }, 'Your travel profile').then((r) => {
+      if (r.status === 'refused') reportFailed(updated.id, 'Your travel profile', r.error);
+    });
   };
 
   const updateProviderBusinessProfile = (profileUpdate: Partial<ProviderProfile>) => {
@@ -1058,10 +1357,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setCurrentUser(updatedUser);
 
-    apiFetch('/api/auth/profile', {
-      method: 'PUT',
-      body: JSON.stringify({ providerProfile: updatedProfile })
-    }).catch((e) => console.warn('Backend update profile error:', e));
+    void sendOrQueue('PUT', '/api/auth/profile', { providerProfile: updatedProfile }, 'Business profile').then((r) => {
+      if (r.status === 'refused') reportFailed(updatedUser.id, 'Business profile', r.error);
+    });
 
     setProviders((prev) =>
       prev.map((p) => {
@@ -1077,10 +1375,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             talaLicense: updatedProfile.talaLicense || p.talaLicense,
             category: updatedProfile.primaryCategory || p.category
           };
-          apiFetch(`/api/providers/${p.id}`, {
-            method: 'PUT',
-            body: JSON.stringify(updatedP)
-          }).catch(() => {});
+          void sendOrQueue('PUT', `/api/providers/${p.id}`, updatedP, 'Business page').then((r) => {
+            if (r.status === 'refused') reportFailed(updatedUser.id, 'Business page', r.error);
+          });
           return updatedP;
         }
         return p;
@@ -1155,28 +1452,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     budgetTZS?: string;
     pickupLocation?: string;
     message?: string;
-  }): Promise<Lead | null> => {
-    try {
-      const res = await apiFetch('/api/leads', {
-        method: 'POST',
-        body: JSON.stringify(data)
-      });
-      if (!res.ok) return null;
-      const result = await res.json();
-      if (result.lead) {
-        setLeads((prev) => [result.lead, ...prev]);
-        track('providers', data.providerId, SIGNAL.request);
-        const cat = listings.find((l) => l.id === data.listingId)?.category;
-        if (cat) track('cats', cat, SIGNAL.request);
-        trackMonth(data.date);
-        rememberGroup(data.groupSize);
-        return result.lead;
-      }
-      return null;
-    } catch (e) {
-      console.warn('Backend create lead error:', e);
-      return null;
+  }): Promise<{ lead?: Lead; queued?: boolean; error?: string }> => {
+    const learn = () => {
+      track('providers', data.providerId, SIGNAL.request);
+      const cat = listings.find((l) => l.id === data.listingId)?.category;
+      if (cat) track('cats', cat, SIGNAL.request);
+      trackMonth(data.date);
+      rememberGroup(data.groupSize);
+    };
+    const r = await sendOrQueue('POST', '/api/leads', data, `Quote request to ${data.providerName}`);
+    if (r.status === 'sent' && r.data?.lead) {
+      setLeads((prev) => [r.data.lead, ...prev.filter((l) => l.id !== r.data.lead.id)]);
+      learn();
+      return { lead: r.data.lead };
     }
+    if (r.status === 'queued') {
+      // Shown in My Requests straight away, marked "waiting to send"; replaced by the real one
+      // once it reaches the operator.
+      const now = new Date().toISOString();
+      const temp: Lead = {
+        ...data,
+        id: -Date.now(),
+        status: 'New',
+        createdAt: now,
+        lastUpdated: now,
+        messages: [],
+        pendingSync: true
+      };
+      setLeads((prev) => [temp, ...prev]);
+      learn();
+      return { lead: temp, queued: true };
+    }
+    return { error: r.status === 'refused' ? r.error : 'Could not send the request.' };
   };
 
   const updateLeadStatus = async (leadId: number, status: LeadStatus): Promise<{ ok: boolean; error?: string }> => {
@@ -1184,59 +1491,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, status, lastUpdated: new Date().toISOString() } : l))
     );
-    try {
-      const res = await apiFetch(`/api/leads/${leadId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ status })
-      });
-      const result = await res.json().catch(() => null);
-      if (!res.ok) {
-        // The server said no: put the lead back the way it was.
-        if (before) setLeads((prev) => prev.map((l) => (l.id === leadId ? before : l)));
-        return { ok: false, error: result?.error || 'Could not update this lead.' };
-      }
-      if (result?.lead) setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
-      return { ok: true };
-    } catch {
+    if (leadId < 0) return { ok: false, error: 'This request is still waiting to be sent.' };
+    const r = await sendOrQueue('PUT', `/api/leads/${leadId}`, { status }, `Request #${leadId}: ${status}`);
+    if (r.status === 'refused') {
+      // The server said no: put the lead back the way it was.
       if (before) setLeads((prev) => prev.map((l) => (l.id === leadId ? before : l)));
-      return { ok: false, error: 'No connection. Nothing was changed.' };
+      return { ok: false, error: r.error || 'Could not update this lead.' };
     }
+    if (r.status === 'sent' && r.data?.lead) setLeads((prev) => prev.map((l) => (l.id === leadId ? r.data.lead : l)));
+    return { ok: true };
   };
 
   const sendQuote = async (leadId: number, quote: Quote): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const res = await apiFetch(`/api/leads/${leadId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          status: 'Negotiating',
-          quote,
-          newMessage: `Official Custom Quote generated: TZS ${quote.total.toLocaleString()} (Valid until ${quote.validUntil}). ${quote.note || ''}`
-        })
-      });
-      const result = await res.json().catch(() => null);
-      if (!res.ok) return { ok: false, error: result?.error || 'Could not send the quote. Try again.' };
-      if (result?.lead) {
-        setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
-      }
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'No connection. The quote was not sent.' };
+    const r = await sendOrQueue(
+      'PUT',
+      `/api/leads/${leadId}`,
+      {
+        status: 'Negotiating',
+        quote,
+        newMessage: `Official Custom Quote generated: TZS ${quote.total.toLocaleString()} (Valid until ${quote.validUntil}). ${quote.note || ''}`
+      },
+      `Quote for request #${leadId}`
+    );
+    if (r.status === 'refused') return { ok: false, error: r.error || 'Could not send the quote. Try again.' };
+    if (r.status === 'sent' && r.data?.lead) {
+      setLeads((prev) => prev.map((l) => (l.id === leadId ? r.data.lead : l)));
+    } else if (r.status === 'queued') {
+      // The server sets the final total when it arrives; until then show it as sent.
+      setLeads((prev) =>
+        prev.map((l) => (l.id === leadId ? { ...l, status: 'Negotiating', quote, lastUpdated: new Date().toISOString() } : l))
+      );
     }
+    return { ok: true };
   };
 
-  const sendMessageOnLead = (leadId: number, text: string, _sender: 'tourist' | 'provider') => {
-    if (!text.trim()) return;
-    apiFetch(`/api/leads/${leadId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ newMessage: text.trim() })
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((result) => {
-        if (result?.lead) {
-          setLeads((prev) => prev.map((l) => (l.id === leadId ? result.lead : l)));
-        }
-      })
-      .catch((e) => console.warn('Backend send message error:', e));
+  const sendMessageOnLead = (leadId: number, text: string, sender: 'tourist' | 'provider') => {
+    const clean = text.trim();
+    if (!clean || leadId < 0) return;
+    // Shown at once; marked as waiting until the server has it.
+    const localId = `local-${Date.now().toString(36)}`;
+    const optimistic: LeadMessage = { id: localId, sender, text: clean, timestamp: new Date().toISOString(), pendingSync: true };
+    setLeads((prev) =>
+      prev.map((l) => (l.id === leadId ? { ...l, messages: [...(l.messages || []), optimistic], lastUpdated: optimistic.timestamp } : l))
+    );
+    void sendOrQueue('PUT', `/api/leads/${leadId}`, { newMessage: clean }, `Message: "${clean.slice(0, 40)}"`).then((r) => {
+      if (r.status === 'sent' && r.data?.lead) {
+        setLeads((prev) => prev.map((l) => (l.id === leadId ? r.data.lead : l)));
+      } else if (r.status === 'refused') {
+        setLeads((prev) =>
+          prev.map((l) => (l.id === leadId ? { ...l, messages: (l.messages || []).filter((m) => m.id !== localId) } : l))
+        );
+        if (realUserIdRef.current) reportFailed(realUserIdRef.current, `Message: "${clean.slice(0, 40)}"`, r.error);
+      }
+    });
   };
 
   /** Online payments: the booking exists first (waiting for payment), then the traveler pays for it. */
@@ -1369,10 +1676,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteListing = (listingId: number) => {
+    const before = listings;
     setListings((prev) => prev.filter((l) => l.id !== listingId));
-    apiFetch(`/api/listings/${listingId}`, {
-      method: 'DELETE'
-    }).catch((e) => console.warn('Backend delete listing error:', e));
+    void sendOrQueue('DELETE', `/api/listings/${listingId}`, undefined, 'Delete a package').then((r) => {
+      if (r.status === 'refused') {
+        setListings(before);
+        if (realUserIdRef.current) reportFailed(realUserIdRef.current, 'Delete a package', r.error);
+      }
+    });
   };
 
   const addReviewResponse = (reviewId: number, response: string) => {
@@ -1380,10 +1691,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => (r.id === reviewId ? { ...r, providerResponse: response } : r))
     );
 
-    apiFetch(`/api/reviews/${reviewId}/response`, {
-      method: 'POST',
-      body: JSON.stringify({ responseText: response })
-    }).catch((e) => console.warn('Backend add review response error:', e));
+    void sendOrQueue('POST', `/api/reviews/${reviewId}/response`, { responseText: response }, 'Reply to a review').then((r) => {
+      if (r.status === 'refused' && realUserIdRef.current) reportFailed(realUserIdRef.current, 'Reply to a review', r.error);
+    });
   };
 
   const addReview = async (
@@ -1459,19 +1769,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateProviderProfile = (updated: Provider) => {
-    apiFetch(`/api/providers/${updated.id}`, {
-      method: 'PUT',
-      body: JSON.stringify(updated)
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((result) => {
-        if (result?.provider) {
-          setProviders((prev) =>
-            prev.map((p) => (p.id === result.provider.id ? result.provider : p))
-          );
-        }
-      })
-      .catch((e) => console.warn('Backend update provider profile error:', e));
+    setProviders((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+    void sendOrQueue('PUT', `/api/providers/${updated.id}`, updated, 'Business page').then((r) => {
+      if (r.status === 'sent' && r.data?.provider) {
+        setProviders((prev) => prev.map((p) => (p.id === r.data.provider.id ? r.data.provider : p)));
+      } else if (r.status === 'refused' && realUserIdRef.current) {
+        reportFailed(realUserIdRef.current, 'Business page', r.error);
+      }
+    });
   };
 
   const toggleSaveProvider = (providerId: number) => {
@@ -1479,25 +1784,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    setSavedProviderIds((prev) =>
-      prev.includes(providerId) ? prev.filter((id) => id !== providerId) : [...prev, providerId]
-    );
-    if (!savedProviderIds.includes(providerId)) {
+    const wish = !savedProviderIds.includes(providerId);
+    setSavedProviderIds((prev) => (wish ? [...prev.filter((id) => id !== providerId), providerId] : prev.filter((id) => id !== providerId)));
+    if (wish) {
       track('providers', providerId, SIGNAL.save);
       track('cats', providers.find((p) => p.id === providerId)?.category, SIGNAL.save);
     }
+    const name = providers.find((p) => p.id === providerId)?.name || 'operator';
+    // "saved: true/false" (not a toggle), so replaying it from the outbox is always right.
+    void sendOrQueue('POST', '/api/saved', { providerId, saved: wish }, wish ? `Save ${name}` : `Remove ${name} from saved`).then((r) => {
+      if (r.status === 'sent' && Array.isArray(r.data?.savedProviderIds) && pendingFor(realUserIdRef.current).length === 0) {
+        setSavedProviderIds(r.data.savedProviderIds);
+      } else if (r.status === 'refused') {
+        setSavedProviderIds((prev) => (wish ? prev.filter((id) => id !== providerId) : [...prev, providerId]));
+      }
+    });
+  };
 
-    apiFetch('/api/saved', {
-      method: 'POST',
-      body: JSON.stringify({ providerId })
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && Array.isArray(data.savedProviderIds)) {
-          setSavedProviderIds(data.savedProviderIds);
-        }
-      })
-      .catch((e) => console.warn('Backend toggle save error:', e));
+  const syncStatus: SyncStatus = {
+    online: isOnline,
+    live: liveConnected,
+    pending: pendingFor(realUserId).length,
+    failed: failedFor(realUserId),
+    dismissFailed: () => {
+      if (realUserId) dismissFailedItems(realUserId);
+    },
+    retryNow: () => {
+      wakeOutbox();
+      void flushNow();
+      void syncAll();
+    }
   };
 
   const resetAllData = () => {
@@ -1618,6 +1934,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleCompareProvider,
         clearCompare,
         submitInquiry,
+        syncStatus,
         updateLeadStatus,
         sendQuote,
         acceptQuote,
