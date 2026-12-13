@@ -1,4 +1,5 @@
 import { retryPayouts } from './payments/service.js';
+import { createRebookSuggestions } from './smart.js';
 import { getDb } from './db.js';
 import { getDarDateStr, getDarHour, getDarWeekday, isDarQuietHours } from './config.js';
 import {
@@ -32,6 +33,7 @@ export interface JobRunSummary {
   quoteExpiryReminders: number;
   tripReminders: number;
   digests: number;
+  rebookNudges: number;
 }
 
 async function linkedProviderIds(): Promise<number[]> {
@@ -67,7 +69,8 @@ export async function runScheduledJobs(
     unansweredReminders: 0,
     quoteExpiryReminders: 0,
     tripReminders: 0,
-    digests: 0
+    digests: 0,
+    rebookNudges: 0
   };
   if (summary.quietHours) return summary;
 
@@ -178,6 +181,26 @@ export async function runScheduledJobs(
     if (result.sent) summary.tripReminders += 1;
   }
 
+  // Book again: past trips coming round again. One nudge per operator per day with new ones.
+  const added = await createRebookSuggestions(undefined, getDarDateStr(0, now)).catch(() => new Map<number, number>());
+  for (const [providerId, n] of added) {
+    if (!providerIds.includes(providerId)) continue;
+    const result = await notifyProviderOnce({
+      notificationKey: `rebook:${providerId}:${getDarDateStr(0, now)}`,
+      providerId,
+      body: (lang) =>
+        lang === 'sw'
+          ? `Wasafiri ${n} walisafiri nawe wakati kama huu mwaka jana. Fungua TANEXPO > Wasafiri wa zamani: ujumbe wa kuwakaribisha tena uko tayari.`
+          : `${n} past traveler${n === 1 ? '' : 's'} travelled with you around this time last year. Open TANEXPO > Past travelers: a ready "book again" message is waiting.`,
+      template: (lang) => ({
+        name: 'tanexpo_reminder',
+        lang,
+        params: [lang === 'sw' ? `wasafiri ${n} wa zamani wanaweza kusafiri tena nawe` : `${n} past traveler${n === 1 ? '' : 's'} may want to travel with you again`]
+      })
+    });
+    if (result.sent) summary.rebookNudges += 1;
+  }
+
   const isDigestTime = getDarWeekday(now) === 1 && getDarHour(now) >= DIGEST_HOUR;
   if (isDigestTime || options.forceDigest) {
     // Keyed by date, so a normal Monday sends once; a forced run gets its own key.
@@ -207,7 +230,8 @@ export function startScheduler(): void {
         summary.unansweredReminders +
         summary.quoteExpiryReminders +
         summary.tripReminders +
-        summary.digests;
+        summary.digests +
+        summary.rebookNudges;
       if (sent > 0) {
         console.log(JSON.stringify({ timestamp: new Date().toISOString(), event: 'scheduler_run', ...summary }));
       }

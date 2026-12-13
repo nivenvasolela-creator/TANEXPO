@@ -1,9 +1,11 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { ShieldCheck, ChevronRight, Plus, Star, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Plus, Star } from 'lucide-react';
+import { NextActions } from './NextActions';
+import { OperatorChecklist } from '../onboarding/Checklists';
 
 /**
- * Operator home. One job first: who needs a reply. Then four numbers and top packages.
+ * Operator home. One job first: what to do next. Then four numbers and top packages.
  * Licence, currency and payment details live on their own pages.
  */
 export const OverviewTab: React.FC = () => {
@@ -89,72 +91,11 @@ export const OverviewTab: React.FC = () => {
         </button>
       </div>
 
-      {/* Needs reply: the one thing that matters most */}
-      <section className={`${card} overflow-hidden`}>
-        <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h3 className={`font-serif text-lg font-bold ${strong}`}>
-            Needs reply
-            {needsReplyLeads.length > 0 && (
-              <span className="ml-2 align-middle text-xs font-sans font-bold px-2 py-0.5 rounded-full bg-[#E8B94A] text-[#1E332A]">
-                {needsReplyLeads.length}
-              </span>
-            )}
-          </h3>
-          {openLeads.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setProviderTab('leads')}
-              className="text-[13px] font-semibold text-[#D97843] cursor-pointer min-h-[44px] px-1"
-            >
-              All leads
-            </button>
-          )}
-        </div>
+      {/* Setup checklist: ticks itself as the operator finishes each step */}
+      <OperatorChecklist />
 
-        {needsReplyLeads.length === 0 ? (
-          <div className={`px-5 pb-5 flex items-center gap-2 text-[13px] ${muted}`}>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>All caught up. New requests also reach you on WhatsApp.</span>
-          </div>
-        ) : (
-          <ul className="divide-y divide-[#F0EBE0] dark:divide-[#23352A] border-t border-[#F0EBE0] dark:border-[#23352A]">
-            {needsReplyLeads.slice(0, 5).map((lead) => {
-              const last = lead.messages?.length ? lead.messages[lead.messages.length - 1].text : lead.message;
-              return (
-                <li key={lead.id}>
-                  <button
-                    type="button"
-                    onClick={() => setProviderTab('leads')}
-                    className="w-full text-left px-5 py-3.5 flex items-center gap-3 hover:bg-[#FAF7F2] dark:hover:bg-[#101914] cursor-pointer"
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${lead.status === 'New' ? 'bg-[#D97843]' : 'bg-[#E8B94A]'}`}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className={`text-[15px] font-bold truncate ${strong}`} data-no-translate>{lead.touristName}</span>
-                        <span className={`text-xs shrink-0 ${muted}`}>
-                          {lead.status === 'New' ? 'New request' : 'Replied'}
-                        </span>
-                      </span>
-                      <span className={`block text-[13px] truncate ${muted}`}>
-                        <span data-no-translate>{lead.listingTitle}</span> · {lead.groupSize} {lead.groupSize === 1 ? 'guest' : 'guests'}
-                      </span>
-                      {last && (
-                        <span className="block text-[13px] text-[#4D5E55] dark:text-[#B5C5BC] truncate mt-0.5" data-no-translate>
-                          “{last}”
-                        </span>
-                      )}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-[#B5A98F] shrink-0" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {/* What to do next: worked out from their own requests, trips and packages */}
+      <NextActions repliedLeads={needsReplyLeads} />
 
       {/* Four numbers */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

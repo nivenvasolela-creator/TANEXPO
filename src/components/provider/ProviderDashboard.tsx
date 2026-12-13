@@ -16,7 +16,8 @@ import {
   Menu,
   MoreHorizontal,
   MessageCircle,
-  Rocket
+  Rocket,
+  Repeat
 } from 'lucide-react';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { FloatingTabBar, FloatingTab } from '../shared/FloatingTabBar';
@@ -26,7 +27,7 @@ import { useBackLayer } from '../../hooks/navHistory';
 import { useSwipeTabs } from '../../hooks/useSwipeTabs';
 import { expandBars, useCollapsingTitle } from '../../hooks/uiStores';
 
-const OPERATOR_ORDER = ['overview', 'leads', 'whatsapp', 'bookings', 'listings', 'financials', 'plan', 'reviews', 'profile'] as const;
+const OPERATOR_ORDER = ['overview', 'leads', 'whatsapp', 'bookings', 'listings', 'financials', 'plan', 'travelers', 'reviews', 'profile'] as const;
 const OPERATOR_TITLES: Record<string, string> = {
   overview: 'Overview',
   leads: 'Leads',
@@ -35,6 +36,7 @@ const OPERATOR_TITLES: Record<string, string> = {
   listings: 'Tour packages',
   financials: 'Financials',
   plan: 'Plan & growth',
+  travelers: 'Past travelers',
   reviews: 'Reviews',
   profile: 'Profile & licences'
 };
@@ -62,6 +64,9 @@ const ReviewsTab = lazy(() =>
 );
 const PlanTab = lazy(() =>
   import('./PlanTab').then((m) => ({ default: m.PlanTab }))
+);
+const PastTravelersTab = lazy(() =>
+  import('./PastTravelersTab').then((m) => ({ default: m.PastTravelersTab }))
 );
 const ProfileSettingsTab = lazy(() =>
   import('./ProfileSettingsTab').then((m) => ({ default: m.ProfileSettingsTab }))
@@ -145,6 +150,7 @@ export const ProviderDashboard: React.FC = () => {
     { id: 'bookings', label: 'Bookings & Trips', icon: CalendarCheck, badge: pBookings.length, sublabel: 'Confirmed Bookings' },
     { id: 'financials', label: 'Financials & Payouts', icon: BadgeDollarSign, sublabel: 'TZS Settlements' },
     { id: 'plan', label: 'Plan & Growth', icon: Rocket, sublabel: 'Commission, Sponsored, staff' },
+    { id: 'travelers', label: 'Past Travelers', icon: Repeat, sublabel: 'Invite them back' },
     { id: 'reviews', label: 'Reviews', icon: Star, sublabel: provider.reviewsCount > 0 ? `${provider.rating.toFixed(1)} Rating` : 'New' },
     { id: 'profile', label: 'Profile & Licenses', icon: Settings, sublabel: 'TALA Credentials' }
   ];
@@ -413,6 +419,7 @@ export const ProviderDashboard: React.FC = () => {
               {providerTab === 'profile' && <ProfileSettingsTab />}
               {providerTab === 'whatsapp' && <WhatsAppTab />}
               {providerTab === 'plan' && <PlanTab />}
+              {providerTab === 'travelers' && <PastTravelersTab />}
             </Suspense>
           </ErrorBoundary>
           </div>

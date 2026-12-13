@@ -367,6 +367,43 @@ async function partTwo() {
     assert.equal((await leadById(A, pastedLead.id)).status, 'Lost');
     pass('Quoting a forwarded lead returns a message to pass on; LOST/FUTA closes a request');
 
+    // --- Draft quote at the operator's own prices, SEND, and the pay link ---
+    // (A third operator, so A stays under the per-number message limit and B stays quiet for the digest check.)
+    const C = await registerProvider(req, suffix, 'c', 'Crater Draft Safaris');
+    const otpC = await req('POST', '/whatsapp/link/request', C.token, { phone: `+255746${suffix}` });
+    assert.equal((await req('POST', '/whatsapp/link/verify', C.token, { code: otpC.json.simulatedOtp })).status, 200);
+    assert.ok(quoteFwd.json.replies[1].body.includes('/pay/'), 'The forwardable quote carries a pay link');
+    const safariAsk = await sim(C, 'Hi, we are 3 people and want the Serengeti crater safari on 2027-03-20 please, can you send a price?');
+    assert.equal(safariAsk.json.mode, 'forwarded_lead');
+    const draftReply = safariAsk.json.replies[0].body;
+    assert.ok(draftReply.includes(`SEND ${safariAsk.json.leadId}`) && draftReply.includes('Draft quote'), 'Operator is offered a ready draft: ' + draftReply);
+    const draftLead = await leadById(C, safariAsk.json.leadId);
+    const draft = (await req('GET', `/leads/${draftLead.id}/quote-draft`, C.token)).json.draft;
+    assert.equal(draft.listingId, C.listingId, 'Draft uses the matching package');
+    assert.ok(draftReply.includes(`TZS ${draft.total.toLocaleString('en-US')}`), 'WhatsApp draft and dashboard draft agree');
+    const sent = await sim(C, `SEND ${draftLead.id}`);
+    assert.equal(sent.json.replies.length, 2);
+    const sentLead = await leadById(C, draftLead.id);
+    assert.equal(sentLead.status, 'Negotiating');
+    assert.equal(sentLead.quote.total, draft.total, 'SEND puts the server-made draft on the request');
+    const payMatch = sent.json.replies[1].body.match(/\/pay\/([A-Za-z0-9_-]+)/);
+    assert.ok(payMatch, 'SEND returns a message with a pay link');
+    assert.equal((await req('POST', `/leads/${draftLead.id}/send-draft`, A.token)).status, 403, "Another operator cannot send this request's quote");
+    const payView = await req('GET', `/pay/${payMatch[1]}`, '');
+    assert.equal(payView.status, 200);
+    assert.equal(payView.json.state, 'open');
+    assert.equal(payView.json.claimed, false);
+    assert.equal(payView.json.quote.total, draft.total);
+    const guestReg = await req('POST', '/auth/register', '', { name: 'Guest Payer', email: `payer_${suffix}@example.com`, password: 'TouristPass#2026', role: 'tourist' });
+    const claim = await req('POST', `/pay/${payMatch[1]}/claim`, guestReg.json.token);
+    assert.equal(claim.status, 200, claim.text);
+    const payBooking = await req('POST', '/bookings', guestReg.json.token, { leadId: draftLead.id, paymentMethod: 'M-Pesa' });
+    assert.equal(payBooking.status, 201, payBooking.text);
+    assert.equal(payBooking.json.booking.amountTZS, draft.total, 'Booking charges the quoted total');
+    assert.equal((await req('POST', `/pay/${payMatch[1]}/claim`, tToken)).status, 403, 'A claimed link cannot be taken by someone else');
+    await sim(C, 'PAUSE'); // no digest for C later
+    pass('Forwarded request gets a draft at the operator\'s prices; SEND sends it with a pay link; the customer claims and books it');
+
     // --- Pause / resume ---
     await sim(A, 'PAUSE');
     assert.equal((await req('GET', '/whatsapp/status', A.token)).json.paused, true);

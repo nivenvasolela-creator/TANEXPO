@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
+import { PersonalPrefs } from './shared/PersonalPrefs';
 import { useApp } from '../context/AppContext';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { PWAInstallButton } from './pwa/PWAControls';
@@ -320,6 +321,8 @@ export const Header: React.FC = () => {
                   </button>
                 </div>
 
+                <PersonalPrefs />
+
                 {/* Theme (the separate moon button is hidden on phones) */}
                 <div className="space-y-1.5">
                   <span className="text-[11px] font-semibold text-[#52645A] dark:text-[#B5C5BC] flex items-center gap-1.5">
@@ -433,7 +436,7 @@ export const Header: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setIsUserMenuOpen(false);
-                      startOnboarding('role_select');
+                      startOnboarding();
                     }}
                     className="w-full min-h-[40px] text-left px-3.5 py-2 hover:bg-zinc-50 dark:hover:bg-[#1A2820] text-zinc-700 dark:text-[#EDF3EF] flex items-center gap-2 cursor-pointer"
                   >
@@ -474,7 +477,7 @@ export const Header: React.FC = () => {
           ) : (
             <button
               type="button"
-              onClick={() => startOnboarding('role_select')}
+              onClick={() => startOnboarding()}
               className="min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#284435] hover:bg-[#1E332A] text-white text-xs font-semibold shadow-xs cursor-pointer transition-all flex items-center gap-1.5"
             >
               <UserIcon className="w-3.5 h-3.5 text-[#E8B94A]" />

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { MessageThread } from '../shared/MessageThread';
 import { PageHeader } from './PageHeader';
+import { PayLinkShare, QuoteDraftStrip } from './SmartLeadBits';
 
 type StageKey = 'open' | 'new' | 'contacted' | 'quoted' | 'booked' | 'lost';
 const STAGES: { key: StageKey; label: string; match: (s: LeadStatus) => boolean }[] = [
@@ -214,6 +215,9 @@ export const LeadsPipelineTab: React.FC = () => {
                   </p>
                 )}
 
+                {isOpen && !lead.quote && <QuoteDraftStrip lead={lead} />}
+                {isOpen && lead.quote && <PayLinkShare leadId={lead.id} />}
+
                 {isChatOpen && (
                   <MessageThread
                     messages={lead.messages}
@@ -238,7 +242,7 @@ export const LeadsPipelineTab: React.FC = () => {
                       className="flex-1 min-h-[44px] px-3 bg-[#D97843] hover:bg-[#C26735] text-white rounded-2xl text-[14px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-4 h-4" />
-                      <span>{lead.quote ? 'Revise quote' : 'Send quote'}</span>
+                      <span>{lead.quote ? 'Revise quote' : 'Write a quote'}</span>
                     </button>
                   )}
                   <button

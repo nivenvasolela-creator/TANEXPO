@@ -65,11 +65,12 @@ Ask a Tanzanian lawyer with fintech experience:
 - [ ] Tourism Act / TALA: anything TANEXPO itself needs as a booking platform.
 - [ ] Sponsored listings and partner offers: the labels "Sponsored" and "TANEXPO may earn a small fee" are shown; confirm that is enough.
 - [ ] Remove or confirm the claims in the app ("Registered in Dar es Salaam & Arusha", Bank of Tanzania TZS notes).
+- [ ] Sign-up consent (since 2026-12-13): instead of a tick box, the button reads "Create account" with "By creating an account you agree to the Privacy Policy and Terms" right under it (both linked), and the consent time is stored. Confirm this is enough under the PDPA, or say if a tick box is needed.
 
 ### 6. Clean-up on the live site
 
 - [ ] Hide the test operator "Media Test (delete me)" (id 102): account menu > Verify operators > Hide.
-- [ ] Ask Selemani or Harrison to read the new Swahili screens (plans, deposits, cancellations, two-step login).
+- [ ] Ask Selemani or Harrison to read the new Swahili screens (plans, deposits, cancellations, two-step login, the new sign-up sheet, "get to know you" steps and checklists).
 
 ---
 

@@ -509,6 +509,28 @@ async function initSchemaAndSeed(database: DbQueryable) {
       created_at TEXT NOT NULL
     );
 
+    -- What TANEXPO learned about a traveler's taste (synced from their phone) and their choices
+    CREATE TABLE IF NOT EXISTS user_prefs (
+      user_id TEXT PRIMARY KEY,
+      taste JSONB,
+      offers_off BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_at TEXT NOT NULL
+    );
+
+    -- "Book again": past trips coming round again, one row per booking per year
+    CREATE TABLE IF NOT EXISTS rebook_suggestions (
+      id TEXT PRIMARY KEY,
+      booking_id INTEGER NOT NULL,
+      provider_id INTEGER NOT NULL,
+      tourist_user_id TEXT,
+      year INTEGER NOT NULL,
+      trip_date TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (booking_id, year)
+    );
+
     CREATE TABLE IF NOT EXISTS notification_log (
       id TEXT PRIMARY KEY,
       notification_key TEXT UNIQUE NOT NULL,
@@ -533,6 +555,8 @@ async function initSchemaAndSeed(database: DbQueryable) {
     ALTER TABLE providers ADD COLUMN IF NOT EXISTS whatsapp_verified_at TEXT;
 
     ALTER TABLE leads ADD COLUMN IF NOT EXISTS tourist_user_id TEXT;
+    ALTER TABLE leads ADD COLUMN IF NOT EXISTS pay_token TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_leads_pay_token ON leads (pay_token) WHERE pay_token IS NOT NULL;
 
     ALTER TABLE payment_intents ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'booking';
     ALTER TABLE payment_intents ADD COLUMN IF NOT EXISTS meta JSONB;

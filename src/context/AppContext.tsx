@@ -28,6 +28,8 @@ import {
 } from '../data/initialData';
 import { initialDestinations } from '../data/destinationsData';
 import { translations } from '../data/translations';
+import { track, trackMonth, rememberGroup, mergeTaste, getTaste, onTasteChange, isPersonalOff, SIGNAL } from '../personal/taste';
+import { rememberSignInName, forgetSignInName } from '../utils/signinMemory';
 
 export interface AuthActionResult {
   ok: boolean;
@@ -49,6 +51,10 @@ interface AppContextType {
   onboardingStep: OnboardingStep;
   guestPendingAction: GuestPendingAction | null;
   startOnboarding: (step?: OnboardingStep) => void;
+  /** The short "get to know you" steps shown after sign-up (or later from the checklist). */
+  welcomeFlow: { kind: 'traveler' | 'operator'; step?: string } | null;
+  openWelcome: (kind: 'traveler' | 'operator', step?: string) => void;
+  closeWelcome: () => void;
   closeOnboarding: () => void;
   setOnboardingStep: (step: OnboardingStep) => void;
   registerTourist: (data: {
@@ -71,8 +77,8 @@ interface AppContextType {
     primaryCategory: CategoryId;
     location: string;
     region: string;
-    phone: string;
-    email: string;
+    phone?: string;
+    email?: string;
     publicPhone?: string;
     publicEmail?: string;
     showContactAfterBooking?: boolean;
@@ -142,8 +148,8 @@ interface AppContextType {
   setCurrentView: (view: 'tourist' | 'provider') => void;
   touristTab: 'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance';
   setTouristTab: (tab: 'explore' | 'places' | 'map' | 'requests' | 'saved' | 'compliance') => void;
-  providerTab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan';
-  setProviderTab: (tab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan') => void;
+  providerTab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan' | 'travelers';
+  setProviderTab: (tab: 'overview' | 'leads' | 'listings' | 'bookings' | 'financials' | 'reviews' | 'profile' | 'whatsapp' | 'plan' | 'travelers') => void;
   activeProviderId: number;
   setActiveProviderId: (id: number) => void;
   showUSDApprox: boolean;
@@ -168,6 +174,9 @@ interface AppContextType {
   setIsCompareModalOpen: (open: boolean) => void;
   checkoutLead: Lead | null;
   setCheckoutLead: (l: Lead | null) => void;
+  /** A /pay/<token> link someone opened (quote to confirm and pay). */
+  payLinkToken: string | null;
+  closePayLink: () => void;
   reviewingBooking: Booking | null;
   setReviewingBooking: (b: Booking | null) => void;
   theme: 'light' | 'dark';
@@ -355,7 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveLegalDoc(null);
     if (
       typeof window !== 'undefined' &&
-      (window.location.pathname === '/privacy' || window.location.pathname === '/terms')
+      (window.location.pathname === '/privacy' || window.location.pathname === '/terms' || window.location.pathname.startsWith('/pay/'))
     ) {
       window.history.pushState({}, '', '/');
     }
@@ -375,7 +384,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return !seen && !session && !token;
   });
 
-  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('intro_1');
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>('welcome');
+  const [welcomeFlow, setWelcomeFlow] = useState<{ kind: 'traveler' | 'operator'; step?: string } | null>(null);
+  const openWelcome = useCallback((kind: 'traveler' | 'operator', step?: string) => setWelcomeFlow({ kind, step }), []);
+  const closeWelcome = useCallback(() => setWelcomeFlow(null), []);
   const [guestPendingAction, setGuestPendingAction] = useState<GuestPendingAction | null>(null);
 
   // UI state
@@ -437,6 +449,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isNewListingModalOpen, setIsNewListingModalOpen] = useState<boolean>(false);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
   const [checkoutLead, setCheckoutLead] = useState<Lead | null>(null);
+  // A pay link (/pay/<token>) survives signing in or signing up: kept for this tab until closed.
+  const [payLinkToken, setPayLinkToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const m = window.location.pathname.match(/^\/pay\/([A-Za-z0-9_-]{20,40})\/?$/);
+    try {
+      if (m) {
+        sessionStorage.setItem('tanexpo.payLink', m[1]);
+        window.history.replaceState(window.history.state, '', '/');
+        return m[1];
+      }
+      return sessionStorage.getItem('tanexpo.payLink');
+    } catch {
+      return m ? m[1] : null;
+    }
+  });
+  const closePayLink = useCallback(() => {
+    setPayLinkToken(null);
+    try {
+      sessionStorage.removeItem('tanexpo.payLink');
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const [reviewingBooking, setReviewingBooking] = useState<Booking | null>(null);
 
   // Theme state
@@ -484,7 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearPrivateState();
       setCurrentView('tourist');
       if (redirectToLogin) {
-        setOnboardingStep('tourist_auth');
+        setOnboardingStep('signin');
         setIsOnboardingOpen(true);
       }
     },
@@ -663,8 +698,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [syncConfig, syncCatalog, syncAuthenticatedData, syncAll, apiFetch, clearPrivateState]);
 
+  // Taste follows a signed-in traveler between phones: merge what the account knows, then send
+  // a compact summary (scores only) a few seconds after it changes. Guests' taste stays on the phone.
+  const tasteUserId = currentUser && currentUser.role === 'tourist' ? currentUser.id : null;
+  useEffect(() => {
+    if (!tasteUserId) return;
+    let timer: number | null = null;
+    let cancelled = false;
+    apiFetch('/api/me/prefs', {}, { redirectOn401: false })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled) return;
+        if (isPersonalOff()) {
+          if (d?.taste) void apiFetch('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ taste: null }) }, { redirectOn401: false });
+          return;
+        }
+        if (d?.taste) mergeTaste(d.taste);
+        // What this phone learned before signing in (or before a reload) goes up too.
+        else if (Object.keys(getTaste().cats).length) schedule();
+      })
+      .catch(() => {});
+    const push = (keepalive = false) => {
+      timer = null;
+      const body = isPersonalOff() ? { taste: null } : { taste: getTaste() };
+      void apiFetch('/api/me/prefs', { method: 'PUT', body: JSON.stringify(body), keepalive }, { redirectOn401: false }).catch(() => {});
+    };
+    function schedule() {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => push(), 4000);
+    }
+    // Leaving the app (or switching away) sends what is pending right away.
+    const flush = (e: Event) => {
+      if ((e.type === 'pagehide' || document.visibilityState === 'hidden') && timer !== null) {
+        window.clearTimeout(timer);
+        push(true);
+      }
+    };
+    const off = onTasteChange(schedule);
+    document.addEventListener('visibilitychange', flush);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      cancelled = true;
+      off();
+      document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('pagehide', flush);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [tasteUserId, apiFetch]);
+
   // Session & Onboarding Methods
-  const startOnboarding = (step: OnboardingStep = 'role_select') => {
+  const startOnboarding = (step: OnboardingStep = 'auto') => {
     setOnboardingStep(step);
     setIsOnboardingOpen(true);
   };
@@ -734,6 +817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.token) {
         localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, result.token);
       }
+      rememberSignInName(data.email || data.phone);
       setCurrentUser(result.user);
       setCurrentView('tourist');
       setLanguage(data.language);
@@ -744,6 +828,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (guestPendingAction) {
         handleResumePendingAction(guestPendingAction);
         setGuestPendingAction(null);
+      } else if (!payLinkToken) {
+        // Nothing waiting: say hello and ask a few playful questions (each one skippable).
+        setWelcomeFlow({ kind: 'traveler' });
       }
 
       return { ok: true, user: result.user };
@@ -759,8 +846,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     primaryCategory: CategoryId;
     location: string;
     region: string;
-    phone: string;
-    email: string;
+    phone?: string;
+    email?: string;
     publicPhone?: string;
     publicEmail?: string;
     showContactAfterBooking?: boolean;
@@ -795,8 +882,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: data.email,
-          phone: data.phone,
+          ...(data.email ? { email: data.email } : {}),
+          ...(data.phone ? { phone: data.phone } : {}),
           name: data.businessName,
           role: 'provider',
           providerProfile: providerProfilePayload,
@@ -813,6 +900,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (result.token) {
         localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, result.token);
       }
+      rememberSignInName(data.email || data.phone);
       const serverUser: User = result.user;
       const serverProviderId = serverUser.providerProfile?.providerId;
 
@@ -844,6 +932,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setProviderTab('overview');
       closeOnboarding();
       await syncAll();
+      setWelcomeFlow({ kind: 'operator' });
 
       return { ok: true, user: serverUser };
     } catch (err: any) {
@@ -870,6 +959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.token);
+      rememberSignInName(emailOrPhone);
       setCurrentUser(data.user);
 
       if (data.user.role === 'provider') {
@@ -922,6 +1012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok) {
         return { ok: false, error: result.error || 'Could not delete account' };
       }
+      forgetSignInName();
       localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.USER_SESSION);
       setCurrentUser(null);
@@ -983,7 +1074,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             phone: updatedProfile.phone,
             email: updatedProfile.email,
             about: updatedProfile.about,
-            talaLicense: updatedProfile.talaLicense || p.talaLicense
+            talaLicense: updatedProfile.talaLicense || p.talaLicense,
+            category: updatedProfile.primaryCategory || p.category
           };
           apiFetch(`/api/providers/${p.id}`, {
             method: 'PUT',
@@ -1002,7 +1094,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     }
     setGuestPendingAction(action);
-    startOnboarding('tourist_auth');
+    startOnboarding('signup');
     return false;
   };
 
@@ -1073,6 +1165,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const result = await res.json();
       if (result.lead) {
         setLeads((prev) => [result.lead, ...prev]);
+        track('providers', data.providerId, SIGNAL.request);
+        const cat = listings.find((l) => l.id === data.listingId)?.category;
+        if (cat) track('cats', cat, SIGNAL.request);
+        trackMonth(data.date);
+        rememberGroup(data.groupSize);
         return result.lead;
       }
       return null;
@@ -1385,6 +1482,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSavedProviderIds((prev) =>
       prev.includes(providerId) ? prev.filter((id) => id !== providerId) : [...prev, providerId]
     );
+    if (!savedProviderIds.includes(providerId)) {
+      track('providers', providerId, SIGNAL.save);
+      track('cats', providers.find((p) => p.id === providerId)?.category, SIGNAL.save);
+    }
 
     apiFetch('/api/saved', {
       method: 'POST',
@@ -1415,6 +1516,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentUser,
         isOnboardingOpen,
         onboardingStep,
+        welcomeFlow,
+        openWelcome,
+        closeWelcome,
         guestPendingAction,
         startOnboarding,
         closeOnboarding,
@@ -1462,7 +1566,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshData: syncAll,
         catalogError,
         homeCategory,
-        setHomeCategory,
+        setHomeCategory: (c: CategoryId | 'all') => {
+          track('cats', c, SIGNAL.category);
+          setHomeCategory(c);
+        },
         mapFocus,
         setMapFocus,
         retryCatalog: syncCatalog,
@@ -1473,9 +1580,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showUSDApprox,
         setShowUSDApprox,
         selectedProvider,
-        setSelectedProvider,
+        setSelectedProvider: (p: Provider | null) => {
+          if (p) {
+            track('providers', p.id, SIGNAL.view);
+            track('cats', p.category, SIGNAL.view / 2);
+          }
+          setSelectedProvider(p);
+        },
         selectedDestination,
-        setSelectedDestination,
+        setSelectedDestination: (d: DestinationPlace | null) => {
+          if (d) {
+            track('places', d.id, SIGNAL.view);
+            track('cats', d.categoryId, SIGNAL.view / 2);
+          }
+          setSelectedDestination(d);
+        },
         inquiryPackage,
         setInquiryPackage,
         activeVoucher,
@@ -1490,6 +1609,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsCompareModalOpen,
         checkoutLead,
         setCheckoutLead,
+        payLinkToken,
+        closePayLink,
         reviewingBooking,
         setReviewingBooking,
         theme,

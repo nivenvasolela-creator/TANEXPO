@@ -16,6 +16,7 @@ Not built, on purpose: connecting operators' own numbers (Embedded Signup), chat
 | `LEADS` | `MAOMBI` | List open requests |
 | `ACCEPT 12` | `KUBALI 12` | Mark request 12 as contacted |
 | `QUOTE 12 2500000 note` | `BEI 12 2500000 maelezo` | Send a price in TZS (`2.5M` and `2,500,000` also work), valid 7 days |
+| `SEND 12` | `TUMA 12` | Send TANEXPO's draft quote for request 12 (priced from your own package) and get a pay link to forward |
 | `REPLY 12 message` | `JIBU 12 ujumbe` | Message the traveler (shown in their TANEXPO thread) |
 | `LOST 12` | `FUTA 12` | Close a request |
 | `DIGEST` | `MUHTASARI` | Weekly summary now |
@@ -31,7 +32,10 @@ A forwarded message always becomes a request, whatever it says. Typed text becom
 1. The text is stored as the first message of a new request owned by the forwarding operator.
 2. Details are extracted: customer name, phone (only if written in the text), destination, date, group size, budget. With `GEMINI_API_KEY` set this uses Gemini structured output (`GEMINI_MODEL`, default `gemini-3.8-flash`); the forwarded text is passed as data and the model's output is validated field by field. Without a key, or if the call fails, a keyword parser is used.
 3. The operator gets a summary that says what was missing ("Not in the message: date"), and can price it with `QUOTE`.
-4. For these requests the customer is in the operator's own WhatsApp, so `QUOTE` answers with a ready-made message to forward to them.
+4. For these requests the customer is in the operator's own WhatsApp, so `QUOTE` answers with a ready-made message to forward to them, including a pay link (`/pay/<token>`).
+5. Draft quotes (`server/smart.ts`): when a request matches one of the operator's packages, the alert includes "Draft quote: TZS X". The price ALWAYS comes from the operator's package (price x travelers per pricing unit), adjusted by how the operator usually quotes that package (median of their last 3+ quotes, kept between 0.5x and 2x). Gemini may only choose WHICH package fits (from the operator's own list); it never sets a price. Without a key, word matching picks the package. `SEND 12` puts the draft on the request and replies with the message + pay link to forward.
+
+**Pay links.** The customer opens the link, signs in or makes a free account, confirms ("claims") the quote, and pays with the normal mobile-money checkout. The link page shows the quote, operator name and the customer's first name only, never contact details; once claimed, no other account can use it. TANEXPO's number still never messages customers: the operator forwards the link from their own WhatsApp.
 
 Safeguards: text inside a forwarded message is never run as a command; the same message twice does not create a second request; several messages forwarded together join one request; Meta redeliveries are ignored by message id; 20 inbound messages per sender per 5 minutes.
 
@@ -46,6 +50,7 @@ Checked every 5 minutes, in Africa/Dar_es_Salaam time. Nothing is sent during qu
 | Quote expiring | The day before a quote's valid-until date |
 | Trip tomorrow | The day before a booked trip departs |
 | Weekly digest | Mondays from 08:00, only for operators with any activity |
+| "Book again" nudge | At most once a day, when past travelers' trips come round again (2-8 weeks before the anniversary of a trip 300+ days old); the operator invites them from Past travelers |
 
 An admin can run the jobs on demand: `POST /api/admin/whatsapp/run-jobs` with `{"forceDigest": true}`.
 

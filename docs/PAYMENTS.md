@@ -114,3 +114,9 @@ payout waiting for an account, retry after decline, already paid, ledger balance
 - **Late payments**: money arriving for a cancelled or already-paid booking is marked `duplicate_paid` and queued as a refund automatically.
 - **Plans and Sponsored spots** use the same payment flow with `purpose: "subscription" | "promotion"`; income goes to `platform_subscription_revenue` / `platform_promotion_revenue`. A Sponsored payment that arrives after both spots were taken is refunded.
 - **Payouts by hand**: until AzamPay gives the disburse checksum fields, payouts wait on the Money desk with the operator's full account; download them as CSV for a bulk upload, then mark each sent with its reference.
+
+## Pay links (2026-12-13)
+
+- `POST /api/leads/:id/pay-link` (operator or admin; needs a quote) returns a link `/pay/<token>`, a ready message (English or Swahili) and a `wa.me` link to send it from the operator's own WhatsApp. The token is random (18 bytes), stored on the lead, and reused.
+- `GET /api/pay/:token` is public but shows only the quote, package, date, group size, operator name and the customer's first name. `POST /api/pay/:token/claim` (signed-in traveler) attaches the request to that account; a link already claimed by someone else answers 403.
+- The traveler then books and pays exactly as with any quote: the server takes the amount from the stored quote, never from the link or the browser. A quoted custom request with no package can be booked too (charged at the quote total).

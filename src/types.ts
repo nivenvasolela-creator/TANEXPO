@@ -5,18 +5,8 @@ export type UserRole = 'guest' | 'tourist' | 'provider' | 'admin';
 export type TouristType = 'domestic' | 'international';
 export type VerificationStatus = 'application_submitted' | 'under_review' | 'tanexpo_verified' | 'incomplete';
 
-export type OnboardingStep = 
-  | 'intro_1' 
-  | 'intro_2' 
-  | 'intro_3' 
-  | 'role_select' 
-  | 'tourist_type' 
-  | 'tourist_auth' 
-  | 'provider_type' 
-  | 'provider_basics' 
-  | 'provider_service' 
-  | 'provider_verification' 
-  | 'completed';
+/** Which face of the sign-in sheet opens. 'auto' = sign in if this phone signed in before, else sign up. */
+export type OnboardingStep = 'welcome' | 'auto' | 'signup' | 'signup_provider' | 'signin';
 
 export interface TouristProfile {
   touristType: TouristType;
@@ -26,6 +16,13 @@ export interface TouristProfile {
   travelParty?: 'solo' | 'couple' | 'family' | 'group';
   interests: string[];
   budgetPreference?: 'budget' | 'midrange' | 'luxury';
+  /** Filled by the "get to know you" steps after sign-up (all optional). */
+  vibes?: string[];
+  dreamPlaces?: string[];
+  travelMonths?: number[];
+  welcomeSteps?: string[];
+  welcomeDoneAt?: string;
+  welcomeSkippedAt?: string;
 }
 
 export interface ProviderProfile {
