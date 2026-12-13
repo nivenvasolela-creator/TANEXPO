@@ -13,6 +13,7 @@ import {
 import { hashPassword, verifyPassword } from './auth.js';
 import { isSeedDemoCatalogEnabled } from './config.js';
 import { normalizePhone, maskPhone } from './phone.js';
+import { installRealtimeSchema } from './realtimeSchema.js';
 
 /**
  * One small interface over two databases:
@@ -839,4 +840,5 @@ async function initSchemaAndSeed(database: DbQueryable) {
   }
 
   await syncIdSequences(database);
+  await installRealtimeSchema(database);
 }

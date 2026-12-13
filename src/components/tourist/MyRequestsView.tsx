@@ -148,6 +148,11 @@ export const MyRequestsView: React.FC = () => {
                     >
                       ● {lead.status === 'Negotiating' ? 'Quote Ready' : lead.status}
                     </span>
+                    {lead.pendingSync && (
+                      <span className="text-xs font-bold px-3 py-1 rounded-full border bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+                        Waiting to send
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -356,7 +361,12 @@ export const MyRequestsView: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Interactive Chat & Clarification Flow */}
+                  {/* Interactive Chat & Clarification Flow (once the request has reached the operator) */}
+                  {lead.pendingSync ? (
+                    <p className="pt-3 border-t border-[#F0EBE0] dark:border-[#23352A] text-xs text-[#6B7A72] dark:text-[#8DA195]">
+                      Saved on your phone. It goes to {lead.providerName} by itself as soon as you're back online.
+                    </p>
+                  ) : (
                   <div className="pt-2 border-t border-[#F0EBE0] dark:border-[#23352A]">
                     <button
                       type="button"
@@ -384,6 +394,7 @@ export const MyRequestsView: React.FC = () => {
                       />
                     )}
                   </div>
+                  )}
                 </div>
               </div>
             );

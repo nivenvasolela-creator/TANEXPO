@@ -60,6 +60,7 @@ run_suite money node scripts/money-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite run_suite payments node scripts/payments-test.mjs
 PAYMENTS_GATEWAY=mock MOCK_PAYMENTS_SECRET=test-mock-secret-for-payments-suite FOUNDING_AUTO_SLOTS=1 run_suite business node scripts/business-test.mjs
 run_suite smart node scripts/smart-test.mjs
+run_suite realtime node scripts/realtime-test.mjs
 
 if npx tsx scripts/rebook-test.ts > "$WORK/rebook.log" 2>&1; then
   echo "ok    rebook: $(tail -1 "$WORK/rebook.log")"

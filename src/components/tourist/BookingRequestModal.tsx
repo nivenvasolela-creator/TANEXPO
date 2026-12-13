@@ -62,6 +62,9 @@ export const BookingRequestModal: React.FC = () => {
   const [showMore, setShowMore] = useState(false);
   const [message, setMessage] = useState('');
   const [submittedLeadId, setSubmittedLeadId] = useState<number | null>(null);
+  const [queued, setQueued] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const dialogRef = useModalAccessibility(Boolean(inquiryPackage), () => setInquiryPackage(null));
 
@@ -99,9 +102,11 @@ export const BookingRequestModal: React.FC = () => {
       return;
     }
 
-    if (!name || !contact) return;
+    if (!name || !contact || sending) return;
 
-    const newLead = await submitInquiry({
+    setSending(true);
+    setSubmitError(null);
+    const result = await submitInquiry({
       providerId: provider.id,
       providerName: provider.name,
       listingId: listing.id,
@@ -115,8 +120,12 @@ export const BookingRequestModal: React.FC = () => {
       message: message || undefined
     });
 
-    if (newLead) {
-      setSubmittedLeadId(newLead.id);
+    setSending(false);
+    if (result.lead) {
+      setQueued(Boolean(result.queued));
+      setSubmittedLeadId(result.lead.id);
+    } else {
+      setSubmitError(result.error || 'Could not send the request. Please try again.');
     }
   };
 
@@ -166,12 +175,25 @@ export const BookingRequestModal: React.FC = () => {
             </div>
 
             <div>
-              <h4 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF] mb-2">
-                Inquiry Sent Directly to {provider.name}
-              </h4>
-              <p className="text-sm text-[#6B7A72] dark:text-[#8DA195] max-w-md mx-auto leading-relaxed">
-                Your request has been dispatched in real-time to {provider.name}'s TANEXPO operating dashboard. They will review your dates, group size, and send an official TZS quote.
-              </p>
+              {queued ? (
+                <>
+                  <h4 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF] mb-2">
+                    Saved on your phone
+                  </h4>
+                  <p className="text-sm text-[#6B7A72] dark:text-[#8DA195] max-w-md mx-auto leading-relaxed">
+                    You're offline right now. Your request to {provider.name} is kept safely and will be sent by itself as soon as you're back online.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h4 className="font-serif text-2xl font-bold text-[#284435] dark:text-[#EDF3EF] mb-2">
+                    Inquiry Sent Directly to {provider.name}
+                  </h4>
+                  <p className="text-sm text-[#6B7A72] dark:text-[#8DA195] max-w-md mx-auto leading-relaxed">
+                    Your request has been dispatched in real-time to {provider.name}'s TANEXPO operating dashboard. They will review your dates, group size, and send an official TZS quote.
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="bg-[#FAF7F2] dark:bg-[#152019] p-4 rounded-2xl border border-[#E8DFC9] dark:border-[#23352A] text-left text-xs space-y-2 max-w-md mx-auto">
@@ -397,9 +419,16 @@ export const BookingRequestModal: React.FC = () => {
 
             {/* Submit */}
             <div className="pt-2">
+              {submitError && (
+                <p role="alert" className="mb-3 text-sm font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-3 py-2">
+                  {submitError}
+                </p>
+              )}
               <button
                 type="submit"
-                className="w-full h-[52px] px-4 rounded-2xl bg-[#284435] hover:bg-[#1E332A] dark:bg-[#1F3A2C] dark:hover:bg-[#284B38] text-white text-[15px] font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                disabled={sending}
+                aria-busy={sending}
+                className="disabled:opacity-60 w-full h-[52px] px-4 rounded-2xl bg-[#284435] hover:bg-[#1E332A] dark:bg-[#1F3A2C] dark:hover:bg-[#284B38] text-white text-[15px] font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Send className="w-4 h-4" />
                 <span>Send Request to {provider.name}</span>

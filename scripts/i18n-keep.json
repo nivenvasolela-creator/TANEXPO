@@ -177,5 +177,9 @@
  "Maasai village day visit",
  "Tingatinga painting workshop",
  "Stone Town food walk",
- "Dar es Salaam city tour"
+ "Dar es Salaam city tour",
+ "?ticket={0}",
+ "local-{0}",
+ "tx-{0}",
+ "tx-{0}-{1}{2}"
 ]

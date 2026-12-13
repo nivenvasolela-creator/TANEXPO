@@ -11,6 +11,7 @@ import { bookingIntegrityGuard } from './server/guards.js';
 import { startScheduler } from './server/scheduler.js';
 import { mediaStatic } from './server/media.js';
 import { apiRateLimiter } from './server/auth.js';
+import { realtimeRouter, idempotency } from './server/realtime.js';
 
 function getFrameAncestors(): string[] {
   if (process.env.NODE_ENV === 'production') {
@@ -158,6 +159,12 @@ async function startServer() {
     });
     next();
   });
+
+  // A write sent again with the same Idempotency-Key (phone retrying after a dropped answer, or
+  // replaying its offline outbox) gets the first answer back instead of happening twice.
+  app.use('/api', idempotency());
+  // Live updates: GET /api/events (Server-Sent Events) and POST /api/events/ticket.
+  app.use('/api', realtimeRouter);
 
   // Integrity guard BEFORE apiRouter for POST /api/bookings
   app.post('/api/bookings', bookingIntegrityGuard);

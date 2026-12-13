@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
+import { SyncStatusPill } from './components/shared/SyncStatusPill';
 import { TouristView } from './components/tourist/TouristView';
 import { OnboardingFlow } from './components/onboarding/OnboardingFlow';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -72,6 +73,7 @@ const MainLayout: React.FC = () => {
   return (
     <div className="min-h-[100dvh] bg-[#FAF7F2] dark:bg-[#0D1511] text-[#1F2A24] dark:text-[#EDF3EF] flex flex-col font-sans transition-colors selection:bg-[#D97843]/20 selection:text-[#284435] dark:selection:text-[#E8B94A]">
       <Header />
+      <SyncStatusPill />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-28 md:pb-8">
         <ErrorBoundary fallbackTitle="We hit a snag loading this view">

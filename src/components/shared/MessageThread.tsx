@@ -1,5 +1,5 @@
 import React from 'react';
-import { Send, MessageCircle } from 'lucide-react';
+import { Send, MessageCircle, Clock } from 'lucide-react';
 import { LeadMessage } from '../../types';
 
 export type ThreadMessage = LeadMessage & {
@@ -76,7 +76,14 @@ export const MessageThread: React.FC<MessageThreadProps> = ({
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0">{m.timestamp}</span>
+                  {m.pendingSync ? (
+                    <span className="shrink-0 inline-flex items-center gap-1 font-semibold">
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                      <span>Waiting to send</span>
+                    </span>
+                  ) : (
+                    <span className="shrink-0">{m.timestamp}</span>
+                  )}
                 </div>
                 <p className="leading-relaxed break-words whitespace-pre-wrap">{m.text}</p>
               </div>

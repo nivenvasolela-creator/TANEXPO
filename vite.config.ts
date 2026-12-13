@@ -123,14 +123,26 @@ export default defineConfig(() => {
               }
             },
             {
+              // Operators' package and business photos: seen once, available offline.
+              urlPattern: ({ url, request }) => url.pathname.startsWith('/media/') && request.destination === 'image',
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tanexpo-media',
+                expiration: { maxEntries: 150, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [200] }
+              }
+            },
+            {
               urlPattern: ({ url }) => url.pathname === '/api/catalog' || url.pathname === '/api/config',
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'tanexpo-public-catalog',
                 networkTimeoutSeconds: 15,
+                // Kept two weeks so the app still opens with operators and packages offline
+                // (always refreshed from the network first when there is one).
                 expiration: {
                   maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
                   statuses: [200],

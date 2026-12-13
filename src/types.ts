@@ -189,6 +189,8 @@ export interface LeadMessage {
   text: string;
   timestamp: string;
   channel?: 'web' | 'whatsapp';
+  /** Written on this phone and not yet received by the server (offline outbox). */
+  pendingSync?: boolean;
 }
 
 export interface Lead {
@@ -212,6 +214,8 @@ export interface Lead {
   messages?: LeadMessage[];
   /** 'whatsapp_forward': the operator forwarded a customer's WhatsApp message to TANEXPO. */
   sourceChannel?: 'whatsapp_forward';
+  /** Made on this phone without a connection; sent from the outbox when it is back. */
+  pendingSync?: boolean;
 }
 
 export interface Booking {
