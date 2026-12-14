@@ -184,5 +184,13 @@
  "tx-{0}-{1}{2}",
  "WHATSAPP_ENABLED=true",
  "WHATSAPP_PUBLIC_NUMBER{0}",
- "· API"
+ "· API",
+ "(min-width: 1280px) 1200px, 100vw",
+ "dt-{0}",
+ "dt-{0}-title",
+ "linear-gradient(135deg, {0}, {1})",
+ "(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 80vw",
+ "(min-width: 1152px) 1152px, 100vw",
+ "{0}, Tanzania",
+ "Discover Tanzania · TANEXPO"
 ]

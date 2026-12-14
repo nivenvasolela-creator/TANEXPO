@@ -4,6 +4,8 @@ import path from 'path';
 import { getDb } from './db.js';
 import { initialDestinations } from '../src/data/destinationsData.js';
 import { categories } from '../src/data/initialData.js';
+import { DISCOVER_PLACES } from '../src/data/discoverPlaces.js';
+import { DISCOVER_REGIONS, DISCOVER_THEMES } from '../src/data/discoverGuide.js';
 
 /*
  * Pages Google and WhatsApp can read. The app is a single page that draws itself with
@@ -100,7 +102,12 @@ export function installSeo(app: express.Express, distPath: string): void {
 
   app.get('/sitemap.xml', async (req, res) => {
     const base = baseUrl(req);
-    const urls = [`${base}/`, ...initialDestinations.map((d) => `${base}/places/${encodeURIComponent(d.id)}`)];
+    const urls = [
+      `${base}/`,
+      `${base}/discover`,
+      ...DISCOVER_PLACES.map((p) => `${base}/discover/${p.id}`),
+      ...initialDestinations.map((d) => `${base}/places/${encodeURIComponent(d.id)}`)
+    ];
     try {
       const db = await getDb();
       const rows = (await db.query<any>('SELECT id, data FROM providers ORDER BY id')).rows;
@@ -111,6 +118,79 @@ export function installSeo(app: express.Express, distPath: string): void {
     res
       .type('application/xml')
       .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${esc(u)}</loc></url>`).join('\n')}\n</urlset>\n`);
+  });
+
+  // The "Discover Tanzania" guide: the whole list for crawlers and link previews; the app opens it.
+  app.get('/discover', (req: Request, res: Response) => {
+    const base = baseUrl(req);
+    const url = `${base}/discover`;
+    const body = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif">
+<p><a href="/">TANEXPO</a></p>
+<h1>Discover Tanzania</h1>
+<p>One country. Extraordinary worlds. A guide to ${DISCOVER_PLACES.length} parks, islands, mountains and heritage sites, with the best time to go.</p>
+${DISCOVER_REGIONS.map((r) => `<h2>${esc(r.name)}</h2><p>${esc(r.blurb)}</p>`).join('\n')}
+${DISCOVER_THEMES.map(
+  (t) => `<h2>${esc(t.title)}</h2><ul>${DISCOVER_PLACES.filter((p) => p.theme === t.id)
+    .map((p) => `<li><a href="/discover/${esc(p.id)}">${esc(p.name)}</a> (${esc(p.status)}): ${esc(p.blurb)}</li>`)
+    .join('')}</ul>`
+).join('\n')}
+</main>`;
+    res.set('Cache-Control', 'public, max-age=300');
+    res.send(
+      render(getTemplate(), {
+        title: 'Discover Tanzania: national parks, islands, mountains and culture | TANEXPO',
+        description: short(`A guide to ${DISCOVER_PLACES.length} places in Tanzania: the Serengeti, Zanzibar, Kilimanjaro, Ruaha, Gombe and more, with the best time to go and local operators.`),
+        image: photoUrl(base, '/photos/kilimanjaro-summit'),
+        url,
+        type: 'website',
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          name: 'Discover Tanzania',
+          url,
+          itemListElement: DISCOVER_PLACES.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.name, url: `${base}/discover/${p.id}` }))
+        },
+        bodyHtml: body
+      })
+    );
+  });
+
+  app.get('/discover/:id', (req: Request, res: Response, next) => {
+    const p = DISCOVER_PLACES.find((x) => x.id === req.params.id);
+    if (!p) return next();
+    const base = baseUrl(req);
+    const url = `${base}/discover/${p.id}`;
+    const body = `<main style="max-width:720px;margin:0 auto;padding:24px;font-family:system-ui,sans-serif">
+<p><a href="/">TANEXPO</a> · <a href="/discover">Discover Tanzania</a></p>
+<h1>${esc(p.name)}</h1>
+<p><strong>${esc(p.status)}</strong> · ${esc(p.area)}</p>
+<p>${esc(p.blurb)}</p>
+<h2>Highlights</h2><ul>${p.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+<h2>Best time to go</h2><p>${esc(p.best)}</p>
+<h2>Getting there</h2><p>${esc(p.access)}</p>
+${p.note ? `<p>${esc(p.note)}</p>` : ''}
+<p><a href="/">Ask licensed local operators for a quote on TANEXPO</a></p>
+</main>`;
+    res.set('Cache-Control', 'public, max-age=300');
+    res.send(
+      render(getTemplate(), {
+        title: `${p.name}: what to see and when to go | TANEXPO`,
+        description: short(p.blurb),
+        image: photoUrl(base, p.photo || '/photos/kilimanjaro-summit'),
+        url,
+        type: 'article',
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'TouristAttraction',
+          name: p.name,
+          description: short(p.blurb, 300),
+          image: photoUrl(base, p.photo || '/photos/kilimanjaro-summit'),
+          url,
+          address: { '@type': 'PostalAddress', addressRegion: p.area, addressCountry: 'TZ' }
+        },
+        bodyHtml: body
+      })
+    );
   });
 
   app.get('/places/:id', (req: Request, res: Response, next) => {
