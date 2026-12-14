@@ -108,6 +108,10 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          // A new version takes over as soon as it is installed. Waiting for every tab to close
+          // left phones on old code whose screens no longer existed on the server.
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
           // Destination photos load when viewed (then cached below), not all up front.
           globIgnores: ['photos/**', 'og-image.png', 'brand/tanexpo-mark-512.png'],

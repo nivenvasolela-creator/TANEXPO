@@ -1,4 +1,5 @@
 import { reportError } from '../utils/reportError';
+import { isChunkLoadError, reloadApp, reloadForNewVersion } from '../utils/lazyWithReload';
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 
@@ -27,6 +28,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    // An old copy of the app asked for code a newer version replaced: fetch the new version.
+    if (isChunkLoadError(error) && navigator.onLine !== false && reloadForNewVersion()) return;
     reportError(error, `${error?.stack || ''}\n${info?.componentStack || ''}`);
     console.error('UI ErrorBoundary caught error:', error?.message || 'unknown error', info?.componentStack ? '(stack omitted)' : '');
   }
@@ -62,7 +65,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             </button>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={reloadApp}
               className="px-4 py-2 rounded-xl bg-[#FAF7F2] dark:bg-[#101914] border border-[#E8DFC9] dark:border-[#23352A] text-[#284435] dark:text-[#EDF3EF] text-xs font-semibold cursor-pointer"
             >
               Reload App

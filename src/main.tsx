@@ -3,6 +3,12 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { installErrorReporting } from './utils/reportError';
+import { reloadForNewVersion } from './utils/lazyWithReload';
+
+// A code file from an older version could not be loaded (a new version was deployed): reload once.
+window.addEventListener('vite:preloadError', (event) => {
+  if (navigator.onLine !== false && reloadForNewVersion()) event.preventDefault();
+});
 
 installErrorReporting();
 

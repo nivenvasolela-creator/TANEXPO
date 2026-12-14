@@ -195,6 +195,12 @@ async function startServer() {
     const distPath = path.join(process.cwd(), 'dist');
     installSeo(app, distPath);
     app.use(express.static(distPath));
+    // A missing code file (an old version asking for its files after a deploy) is a plain 404,
+    // never the app page: a page served as JavaScript breaks the screen instead of letting the
+    // app notice and reload into the new version.
+    app.use('/assets', (_req, res) => {
+      res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('Not found');
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
