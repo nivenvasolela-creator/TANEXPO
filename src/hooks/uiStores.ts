@@ -115,3 +115,9 @@ export const OPEN_SEARCH_EVENT = 'tanexpo:open-search';
 export function openSearch() {
   window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
 }
+
+/** Opens the "Discover Tanzania" guide (optionally on one place) from anywhere. */
+export const OPEN_DISCOVER_EVENT = 'tanexpo:open-discover';
+export function openDiscover(placeId?: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_DISCOVER_EVENT, { detail: placeId || null }));
+}

@@ -5,6 +5,7 @@ import type { CategoryId, DestinationPlace } from '../../types';
 import { DESTINATION_COORDINATES, LatLng, distanceKm, formatDistance } from '../../data/placeCoordinates';
 import { photoProps } from '../../utils/images';
 import { goodInMonth } from '../../utils/season';
+import { openDiscover } from '../../hooks/uiStores';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -82,6 +83,28 @@ export const PlacesExplore: React.FC = () => {
           {`${nowCount} of ${destinations.length} places are at their best in ${MONTH_NAMES[month]}.`}
         </p>
       </header>
+
+      {/* The full country guide */}
+      <button
+        type="button"
+        onClick={() => openDiscover()}
+        className="group relative w-full h-44 sm:h-56 rounded-[28px] overflow-hidden text-left cursor-pointer bg-[#1C2C24]"
+      >
+        <img
+          {...photoProps('/photos/kilimanjaro-summit', '(min-width: 1280px) 1200px, 100vw')}
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+        />
+        <span className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/35 to-transparent" aria-hidden="true" />
+        <span className="absolute inset-y-0 left-0 flex flex-col justify-end p-5 sm:p-7 text-white max-w-md">
+          <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/80">Travel guide</span>
+          <span className="mt-1 font-serif text-[28px] sm:text-4xl font-bold leading-tight">Discover Tanzania</span>
+          <span className="mt-1 text-[14px] text-white/85">Every park, island, mountain and heritage site, with the best time to go.</span>
+          <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-bold text-[#F2B27E]">
+            Open the guide <ArrowRight className="w-4 h-4" />
+          </span>
+        </span>
+      </button>
 
       {/* One row of filters */}
       <div className="-mx-3 px-3 sm:mx-0 sm:px-0 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">

@@ -16,7 +16,7 @@ import {
 import { FloatingTabBar, FloatingTab, RoundGlassButton } from '../shared/FloatingTabBar';
 import { useBackLayer } from '../../hooks/navHistory';
 import { useSwipeTabs } from '../../hooks/useSwipeTabs';
-import { useCollapsingTitle, expandBars, OPEN_SEARCH_EVENT } from '../../hooks/uiStores';
+import { useCollapsingTitle, expandBars, OPEN_SEARCH_EVENT, OPEN_DISCOVER_EVENT } from '../../hooks/uiStores';
 
 const TAB_ORDER = ['explore', 'places', 'map', 'requests', 'saved'] as const;
 import { TouristHome } from './TouristHome';
@@ -63,6 +63,9 @@ const WriteReviewModal = lazyWithReload(() =>
 );
 
 const loadSearchSheet = () => import('./SearchSheet');
+const DiscoverTanzania = lazyWithReload(() =>
+  import('./discover/DiscoverTanzania').then((m) => ({ default: m.DiscoverTanzania }))
+);
 const SearchSheet = lazyWithReload(() => loadSearchSheet().then((m) => ({ default: m.SearchSheet })));
 
 const TabFallback: React.FC = () => (
@@ -109,6 +112,21 @@ export const TouristView: React.FC = () => {
     const open = () => setIsSearchOpen(true);
     window.addEventListener(OPEN_SEARCH_EVENT, open);
     return () => window.removeEventListener(OPEN_SEARCH_EVENT, open);
+  }, []);
+
+  // "Discover Tanzania" guide: opened from Explore, or by a shared /discover[/<place>] link.
+  const [discover, setDiscover] = useState<{ placeId: string | null } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const m = window.location.pathname.match(/^\/discover(?:\/([a-z0-9-]+))?\/?$/);
+    if (!m) return null;
+    window.history.replaceState(window.history.state, '', '/');
+    return { placeId: m[1] || null };
+  });
+  const closeDiscover = useCallback(() => setDiscover(null), []);
+  useEffect(() => {
+    const open = (e: Event) => setDiscover({ placeId: ((e as CustomEvent).detail as string | null) || null });
+    window.addEventListener(OPEN_DISCOVER_EVENT, open);
+    return () => window.removeEventListener(OPEN_DISCOVER_EVENT, open);
   }, []);
 
   // A new tab starts at the top instead of keeping the previous tab's scroll position.
@@ -324,6 +342,14 @@ export const TouristView: React.FC = () => {
         <Suspense fallback={null}>
           <SearchSheet onClose={closeSearch} />
         </Suspense>
+      )}
+
+      {discover && (
+        <ErrorBoundary fallbackTitle="Guide failed to load">
+          <Suspense fallback={null}>
+            <DiscoverTanzania onClose={closeDiscover} initialPlaceId={discover.placeId} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Conditionally Mounted Lazy Modal Overlays */}
