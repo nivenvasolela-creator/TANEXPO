@@ -1,4 +1,5 @@
 import { useEffect, useRef, RefObject } from 'react';
+import { useRefElement } from './useRefElement';
 import { isSwipeBlocked, haptic } from './gestures';
 import { hasOpenOverlay } from './navHistory';
 
@@ -27,8 +28,9 @@ export function useSwipeTabs<T extends string>(
     direction.current = dir;
   }
 
+  const el = useRefElement(ref);
+
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     let startX = 0;
     let startY = 0;
@@ -73,7 +75,7 @@ export function useSwipeTabs<T extends string>(
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchend', onEnd);
     };
-  }, [ref]);
+  }, [el]);
 
   return direction.current;
 }
