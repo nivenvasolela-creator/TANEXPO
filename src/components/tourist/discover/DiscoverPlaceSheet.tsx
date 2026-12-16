@@ -43,8 +43,9 @@ export const DiscoverPlaceSheet: React.FC<{ place: DiscoverPlace; onClose: () =>
         aria-labelledby="discover-place-title"
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto overscroll-contain bg-white dark:bg-[#152019] rounded-t-[28px] sm:rounded-[28px] shadow-2xl focus:outline-hidden"
+        className="relative w-full sm:max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden bg-white dark:bg-[#152019] rounded-t-[28px] sm:rounded-[28px] shadow-2xl focus:outline-hidden"
       >
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         <div className="relative">
           <PlacePhoto place={place} sizes="(min-width: 640px) 672px, 100vw" className="h-60 sm:h-72" eager />
           <span className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 pointer-events-none" aria-hidden="true" />
@@ -151,8 +152,10 @@ export const DiscoverPlaceSheet: React.FC<{ place: DiscoverPlace; onClose: () =>
           </section>
         </div>
 
-        {/* Actions stay in reach of the thumb. */}
-        <div className="sticky bottom-0 p-4 sm:px-7 bg-white/95 dark:bg-[#152019]/95 border-t border-[#EDE5D5] dark:border-[#23352A] flex gap-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        </div>
+
+        {/* Actions stay in reach of the thumb: outside the scrolling area, so content never shows under them. */}
+        <div className="shrink-0 p-4 sm:px-7 bg-white dark:bg-[#152019] shadow-[0_-8px_24px_-12px_rgba(25,44,35,0.25)] border-t border-[#EDE5D5] dark:border-[#23352A] flex gap-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => onSeeOperators(place)}
