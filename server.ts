@@ -57,6 +57,13 @@ async function startServer() {
   const proxyHops = Number(process.env.TRUST_PROXY_HOPS);
   app.set('trust proxy', Number.isInteger(proxyHops) && proxyHops >= 0 && proxyHops <= 5 ? proxyHops : 1);
 
+  // Browser features the app never uses are switched off for every page (location stays on for
+  // "Near me"; photo uploads use a file picker, which this does not affect).
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), payment=(), usb=(), serial=(), bluetooth=(), geolocation=(self), interest-cohort=()');
+    next();
+  });
+
   app.use(
     helmet({
       contentSecurityPolicy: isProd
@@ -194,6 +201,17 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     installSeo(app, distPath);
+    // The server bundle (dist/server.cjs) and its source map live next to the web files:
+    // never hand them out. Checked on the decoded path so %2E-style spellings are caught too.
+    app.use((req, res, next) => {
+      let p = req.path;
+      try { p = decodeURIComponent(p); } catch { /* malformed: fall through to the check */ }
+      if (/(^|\/)server\.c?js(\.map)?$/i.test(p) || /\.map$/i.test(p)) {
+        res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('Not found');
+        return;
+      }
+      next();
+    });
     app.use(express.static(distPath));
     // A missing code file (an old version asking for its files after a deploy) is a plain 404,
     // never the app page: a page served as JavaScript breaks the screen instead of letting the
