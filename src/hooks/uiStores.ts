@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore, RefObject } from 'react';
+import { useRefElement } from './useRefElement';
 
 /** Tiny external stores for chrome state, so scrolling never re-renders the whole app. */
 function createStore<T>(initial: T) {
@@ -67,8 +68,8 @@ const HEADER_HEIGHT = 64;
  * the top bar shows `title`. Content is lazy-loaded, so it waits for the heading to appear.
  */
 export function useCollapsingTitle(containerRef: RefObject<HTMLElement | null>, title: string | null, key: string) {
+  const root = useRefElement(containerRef);
   useEffect(() => {
-    const root = containerRef.current;
     if (!root || !title || typeof IntersectionObserver === 'undefined') {
       titleStore.set(null);
       return;
@@ -107,7 +108,7 @@ export function useCollapsingTitle(containerRef: RefObject<HTMLElement | null>, 
       mo?.disconnect();
       titleStore.set(null);
     };
-  }, [containerRef, title, key]);
+  }, [root, title, key]);
 }
 
 /** Opens the tourist search sheet from anywhere (Home's search bar, shortcuts). */
