@@ -209,6 +209,9 @@ export interface Lead {
   message?: string;
   status: LeadStatus;
   quote?: Quote | null;
+  /** Follow-up reminders sent for the current quote (server-written). */
+  followUp?: { quoteSentAt: string; lastStep?: number; lastSentAt?: string; stopped?: boolean } | null;
+  lastTouristMessageAt?: string;
   createdAt: string;
   lastUpdated?: string;
   messages?: LeadMessage[];

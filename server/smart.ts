@@ -6,10 +6,12 @@ import { getAuthUser, requireAuth, requireRole, messageLimiter, catalogWriteLimi
 import { getDarDateStr, getGeminiModel } from './config.js';
 import { normalizePhone } from './phone.js';
 import { estimateTripTZS } from '../src/utils/pricing.js';
+import { dueFollowUp, type DueFollowUp, type FollowUpRecord } from '../src/utils/followUp.js';
 
 /*
  * The quiet "knows you" layer. Nothing here moves money on its own or messages travelers:
  *   - Pay links: a quote becomes one link the operator forwards from their own WhatsApp.
+ *   - Follow-ups: a ready message 2, 5 and 10 days after a quote goes quiet; the operator sends it.
  *   - Quote drafts: the price always comes from the operator's own package (adjusted by how they
  *     really quote it, learned from their last quotes). AI may only pick WHICH package.
  *   - Book again: past travelers whose trip comes round again; the operator sends the message
@@ -114,6 +116,26 @@ smartRouter.post('/leads/:id/pay-link', requireAuth, requireRole('provider', 'ad
   const text = payShareText(row.data, prov.rows[0]?.name || 'your operator', url, lang);
   res.json({ url, text, whatsapp: waLink(row.data?.touristContact, text), state });
 });
+
+/** The message for a quiet quote. `url` is left out once the quote's date has passed. */
+export function followUpText(lead: any, providerName: string, due: DueFollowUp, url: string, lang: 'en' | 'sw'): string {
+  const q = lead.quote || {};
+  const name = firstName(lead.touristName);
+  const who = name && name !== 'WhatsApp' ? ` ${name}` : '';
+  const trip = String(lead.listingTitle || '');
+  if (lang === 'sw') {
+    const hi = `Habari${who}!`;
+    if (due.expired) return `${hi} Bei ya ${trip} kutoka ${providerName} imeisha muda wake. Je, ungependa tukutumie bei mpya?`;
+    if (due.step === 2) return `${hi} Nahakikisha umepata bei yako kutoka ${providerName}: ${trip}, ${tzs(q.total)}. Una swali lolote? Unaweza kuthibitisha hapa:\n${url}`;
+    if (due.step === 5) return `${hi} Je, tarehe zako za ${trip} ni zile zile? Naweza kubadilisha siku, idadi ya wageni au bajeti. Bei yako inadumu hadi ${q.validUntil}:\n${url}`;
+    return `${hi} Ujumbe wangu wa mwisho kuhusu ${trip}. Bei inadumu hadi ${q.validUntil}:\n${url}\nKama mipango imebadilika, niambie tu.`;
+  }
+  const hi = `Hi${who}!`;
+  if (due.expired) return `${hi} Your quote from ${providerName} for ${trip} has passed its date. Would you like an updated one?`;
+  if (due.step === 2) return `${hi} Just checking you got your quote from ${providerName}: ${trip}, ${tzs(q.total)}. Any questions? You can confirm here:\n${url}`;
+  if (due.step === 5) return `${hi} Are your dates for ${trip} still the same? I can change the days, group size or budget if that helps. Your quote holds until ${q.validUntil}:\n${url}`;
+  return `${hi} Last message from me about ${trip}. Your quote is valid until ${q.validUntil}:\n${url}\nIf your plans changed, just tell me.`;
+}
 
 /** What the person holding a pay link sees. No contact details; first name only. */
 smartRouter.get('/pay/:token', async (req: Request, res: Response) => {
@@ -412,6 +434,47 @@ smartRouter.post('/leads/:id/send-draft', requireAuth, requireRole('provider', '
 });
 
 // ---------------------------------------------------------------------------------------------
+// Follow-ups
+// ---------------------------------------------------------------------------------------------
+
+smartRouter.get('/leads/:id/follow-up', requireAuth, requireRole('provider', 'admin'), async (req: Request, res: Response) => {
+  const row = await memberLead(req, res);
+  if (!row) return;
+  const lead = { ...row.data, status: row.status };
+  const due = dueFollowUp(lead);
+  if (!due) return void res.json({ followUp: null });
+  const db = await getDb();
+  const url = due.expired ? '' : payUrl(await ensurePayToken(db, Number(row.id)), publicBaseUrl(req));
+  const prov = await db.query<any>('SELECT name FROM providers WHERE id = $1', [row.provider_id]);
+  const text = followUpText(lead, prov.rows[0]?.name || 'your operator', due, url, await providerLangOf(db, Number(row.provider_id)));
+  res.json({ followUp: { ...due, text, whatsapp: waLink(lead.touristContact, text) } });
+});
+
+// The operator tapped send (we cannot see WhatsApp itself), or wants no more reminders for this quote.
+smartRouter.post('/leads/:id/follow-up', requireAuth, requireRole('provider', 'admin'), messageLimiter, async (req: Request, res: Response) => {
+  const row = await memberLead(req, res);
+  if (!row) return;
+  const action = (req.body as any)?.action;
+  if (action !== 'sent' && action !== 'stop') return void res.status(400).json({ error: 'Unknown action' });
+  const lead = { ...row.data, status: row.status };
+  if (!lead.quote?.sentAt) return void res.status(409).json({ error: 'There is no quote to follow up' });
+  const prev: FollowUpRecord =
+    lead.followUp?.quoteSentAt === lead.quote.sentAt ? lead.followUp : { quoteSentAt: lead.quote.sentAt };
+  let next: FollowUpRecord;
+  if (action === 'stop') {
+    next = { ...prev, stopped: true };
+  } else {
+    const due = dueFollowUp(lead);
+    if (!due) return void res.status(409).json({ error: 'No follow-up is due' });
+    next = { ...prev, lastStep: due.step, lastSentAt: nowIso() };
+  }
+  // Only this key changes, so a chat message or status saved at the same moment is not lost.
+  const db = await getDb();
+  await db.query(`UPDATE leads SET data = jsonb_set(data, '{followUp}', $1::jsonb) WHERE id = $2`, [JSON.stringify(next), row.id]);
+  res.json({ success: true, followUp: next });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Book again
 // ---------------------------------------------------------------------------------------------
 
@@ -610,7 +673,7 @@ smartRouter.put('/me/prefs', requireAuth, catalogWriteLimiter, async (req: Reque
 
 interface NextAction {
   id: string;
-  kind: 'reply' | 'draft' | 'expiring' | 'balance' | 'trip' | 'rebook' | 'photos' | 'payout';
+  kind: 'reply' | 'draft' | 'expiring' | 'followup' | 'balance' | 'trip' | 'rebook' | 'photos' | 'payout';
   title: string;
   detail: string;
   leadId?: number;
@@ -662,6 +725,11 @@ smartRouter.get('/providers/me/next-actions', requireAuth, requireRole('provider
     if (r.status === 'Negotiating' && typeof v === 'string' && v >= today && v <= soon) {
       actions.push({ id: `exp-${r.id}`, kind: 'expiring', title: `${r.data.touristName}'s quote ends ${v === today ? 'today' : 'soon'}`, detail: 'Send them the pay link again, or extend the quote', leadId: r.id, tab: 'leads' });
     }
+  }
+
+  // Quotes that have gone quiet.
+  for (const r of leads.rows.filter((x: any) => dueFollowUp({ ...x.data, status: x.status }, now)).slice(0, 3)) {
+    actions.push({ id: `follow-${r.id}`, kind: 'followup', title: `Follow up with ${r.data.touristName}`, detail: `${r.data.listingTitle} · ${tzs(r.data.quote.total)}`, leadId: r.id, tab: 'leads' });
   }
 
   // 3. Trips soon that still owe money, and trips tomorrow.

@@ -6,7 +6,7 @@ import type { Lead } from '../../types';
 type Tab = 'leads' | 'bookings' | 'listings' | 'financials' | 'travelers';
 interface Action {
   id: string;
-  kind: 'reply' | 'draft' | 'expiring' | 'balance' | 'trip' | 'rebook' | 'photos' | 'payout' | 'replied';
+  kind: 'reply' | 'draft' | 'expiring' | 'followup' | 'balance' | 'trip' | 'rebook' | 'photos' | 'payout' | 'replied';
   title: string;
   detail: string;
   tab: Tab;
@@ -17,6 +17,7 @@ const ICONS: Record<Action['kind'], React.ElementType> = {
   replied: MessageCircle,
   draft: Sparkles,
   expiring: Clock,
+  followup: Repeat,
   balance: Wallet,
   trip: CalendarClock,
   rebook: Repeat,

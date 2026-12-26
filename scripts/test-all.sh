@@ -72,6 +72,12 @@ else
   echo "FAIL  rebook"; tail -25 "$WORK/rebook.log"; FAILED=1
 fi
 
+if FOLLOWUP_TEST_PORT="$PORT" npx tsx scripts/follow-up-test.ts > "$WORK/followup.log" 2>&1; then
+  echo "ok    follow-up: $(tail -1 "$WORK/followup.log")"
+else
+  echo "FAIL  follow-up"; tail -25 "$WORK/followup.log"; FAILED=1
+fi
+
 if npx tsx scripts/secrets-test.ts > "$WORK/secrets.log" 2>&1; then
   echo "ok    secrets: $(tail -1 "$WORK/secrets.log")"
 else

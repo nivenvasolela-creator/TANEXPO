@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { MessageThread } from '../shared/MessageThread';
 import { PageHeader } from './PageHeader';
-import { PayLinkShare, QuoteDraftStrip } from './SmartLeadBits';
+import { FollowUpStrip, PayLinkShare, QuoteDraftStrip } from './SmartLeadBits';
 
 type StageKey = 'open' | 'new' | 'contacted' | 'quoted' | 'booked' | 'lost';
 const STAGES: { key: StageKey; label: string; match: (s: LeadStatus) => boolean }[] = [
@@ -216,7 +216,11 @@ export const LeadsPipelineTab: React.FC = () => {
                 )}
 
                 {isOpen && !lead.quote && <QuoteDraftStrip lead={lead} />}
-                {isOpen && lead.quote && <PayLinkShare leadId={lead.id} />}
+                {isOpen && lead.quote && (
+                  <FollowUpStrip lead={lead}>
+                    <PayLinkShare leadId={lead.id} />
+                  </FollowUpStrip>
+                )}
 
                 {isChatOpen && (
                   <MessageThread

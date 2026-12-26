@@ -2174,6 +2174,8 @@ apiRouter.put('/leads/:id', requireAuth, messageLimiter, async (req: Request, re
       status: nextStatus,
       quote: nextQuote,
       messages: nextMessages,
+      // A traveler's message after a quote pauses the follow-up reminders.
+      ...(isTouristOwner && nextMessages.length > (existingData.messages?.length || 0) ? { lastTouristMessageAt: nowIso } : {}),
       lastUpdated: nowIso
     };
 
