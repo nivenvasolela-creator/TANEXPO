@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Loader2, MessageCircle, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Lead } from '../../types';
+import { dueFollowUp } from '../../utils/followUp';
 
 interface Draft {
   listingTitle: string;
@@ -175,6 +176,85 @@ export const PayLinkShare: React.FC<{ link?: PayLink; leadId?: number; justSent?
         </button>
       </div>
       {error && <p className="text-xs font-semibold text-red-700 dark:text-red-400 break-all">{error}</p>}
+    </div>
+  );
+};
+
+interface FollowUp {
+  step: number;
+  expired: boolean;
+  text: string;
+  whatsapp: string;
+}
+
+/**
+ * A quote that has gone quiet (2, 5 and 10 days): the message is ready, the operator sends it from
+ * their own WhatsApp. Nothing is ever sent for them.
+ */
+export const FollowUpStrip: React.FC<{ lead: Lead; children: React.ReactNode }> = ({ lead, children }) => {
+  const { apiFetch, refreshPrivateData } = useApp();
+  const due = dueFollowUp(lead);
+  const key = due ? `${lead.id}:${due.step}:${lead.quote?.sentAt}` : '';
+  const [ready, setReady] = useState<{ key: string; value: FollowUp } | null>(null);
+  const [doneKey, setDoneKey] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    apiFetch(`/api/leads/${lead.id}/follow-up`, {}, { redirectOn401: false })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && d?.followUp) setReady({ key, value: d.followUp });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [key, apiFetch, lead.id]);
+
+  // Otherwise the usual pay link button stays (the follow-up message carries the link itself).
+  if (!due || !ready || ready.key !== key || doneKey === key) return <>{children}</>;
+
+  const record = async (action: 'sent' | 'stop') => {
+    setError('');
+    try {
+      const r = await apiFetch(`/api/leads/${lead.id}/follow-up`, { method: 'POST', body: JSON.stringify({ action }) });
+      if (!r.ok) throw new Error();
+      setDoneKey(key);
+      void refreshPrivateData();
+    } catch {
+      setError('Could not save that.');
+    }
+  };
+
+  return (
+    <div className="rounded-2xl bg-[#F6F1E4] dark:bg-[#1D2A21] border border-[#EADFC4] dark:border-[#2A3E31] p-3 space-y-2">
+      <p className="text-[14px] font-bold text-[#284435] dark:text-[#EDF3EF]">{`Time to follow up (day ${ready.value.step})`}</p>
+      {ready.value.expired && (
+        <p className="text-xs text-[#6B7A72] dark:text-[#8DA195]">Their quote has passed its date. Ask if they want a new one.</p>
+      )}
+      <p className="text-xs whitespace-pre-line break-words line-clamp-3 text-[#4D5E55] dark:text-[#B5C5BC]" data-no-translate>
+        {ready.value.text}
+      </p>
+      <a
+        href={ready.value.whatsapp}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => void record('sent')}
+        className="w-full min-h-[44px] rounded-xl bg-[#1F8F4E] hover:bg-[#18743F] text-white text-[14px] font-bold flex items-center justify-center gap-2"
+      >
+        <MessageCircle className="w-4 h-4" />
+        Send follow-up on WhatsApp
+      </a>
+      <button type="button" onClick={() => void record('stop')} className="w-full min-h-[36px] text-xs font-semibold text-[#6B7A72] dark:text-[#8DA195] cursor-pointer">
+        Stop reminders
+      </button>
+      {error && (
+        <p role="alert" className="text-xs font-semibold text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      )}
     </div>
   );
 };

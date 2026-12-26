@@ -2649,4 +2649,13 @@ export const SW: Record<string, string> = {
   "June to October is dry and best for most safaris. The long rains fall from about March to May and the short rains in November and December.": "Juni hadi Oktoba ni kiangazi na bora kwa safari nyingi. Masika hunyesha takriban Machi hadi Mei na vuli Novemba na Desemba.",
   "Respect": "Heshima",
   "Ask before photographing people. Dress modestly in Stone Town and villages. Plastic carrier bags are banned in Tanzania, so leave them at home.": "Omba ruhusa kabla ya kupiga picha watu. Vaa kwa staha Mji Mkongwe na vijijini. Mifuko ya plastiki imepigwa marufuku Tanzania, kwa hiyo iache nyumbani.",
+  "Could not save that.": "Imeshindikana kuhifadhi.",
+  "Time to follow up (day {0})": "Wakati wa kufuatilia (siku ya {0})",
+  "Their quote has passed its date. Ask if they want a new one.": "Muda wa bei yao umepita. Uliza kama wanataka bei mpya.",
+  "Send follow-up on WhatsApp": "Tuma ufuatiliaji kwa WhatsApp",
+  "Stop reminders": "Simamisha vikumbusho",
+  "Unknown action": "Kitendo hakijulikani",
+  "There is no quote to follow up": "Hakuna bei ya kufuatilia",
+  "No follow-up is due": "Hakuna ufuatiliaji unaosubiri",
+  "Follow up with {0}": "Mfuatilie {0}",
 };
